@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import com.example.core.CryptoUtils
+import com.example.core.ExternalActions
 import com.example.core.OperationType
 import com.example.core.handleFirestoreError
 import com.example.data.local.CachedStudentEntity
@@ -507,7 +508,7 @@ class SchoolRepository(
                     "upiId" to upiId.trim().take(80),
                     "address" to address.trim().take(250),
                     "activeAcademicYear" to academicYear.trim().take(20),
-                    "githubReleaseUrl" to githubReleaseUrl.trim().take(300),
+                    "githubReleaseUrl" to ExternalActions.normalizeWebUrl(githubReleaseUrl).orEmpty().take(300),
                     "latestApkVersionCode" to latestApkVersionCode.coerceAtLeast(1L),
                     "latestApkVersionName" to latestApkVersionName.trim().ifBlank { "1.0.0" }.take(20),
                     "updatedAt" to FieldValue.serverTimestamp()

@@ -49,8 +49,14 @@ object ExternalActions {
     }
 
     fun openUrl(context: Context, url: String) {
-        if (url.isBlank()) return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val normalized = normalizeWebUrl(url)
+        if (normalized == null) {
+            if (url.isNotBlank()) {
+                Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         try {
@@ -58,6 +64,21 @@ object ExternalActions {
         } catch (_: Exception) {
             Toast.makeText(context, "Unable to open link", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    internal fun normalizeWebUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null
+        val lower = trimmed.lowercase()
+        val withScheme = when {
+            lower.startsWith("https://") -> "https://" + trimmed.substring(8)
+            lower.startsWith("http://") -> "http://" + trimmed.substring(7)
+            "://" in trimmed || lower.startsWith("javascript:") || lower.startsWith("data:") -> return null
+            else -> "https://$trimmed"
+        }
+        val afterScheme = withScheme.substringAfter("://")
+        if (afterScheme.isBlank() || afterScheme.any { it.isWhitespace() }) return null
+        return withScheme
     }
 
     fun currentVersionCode(): Int = BuildConfig.VERSION_CODE

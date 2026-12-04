@@ -204,6 +204,16 @@ fun SchoolSetupScreen(
                                 value = githubUrl,
                                 onValueChange = { githubUrl = it },
                                 label = { Text(tr("GitHub Releases APK URL", "GitHub APK डाउनलोड लिंक")) },
+                                placeholder = { Text("https://github.com/user/repo/releases/latest") },
+                                supportingText = {
+                                    Text(
+                                        tr(
+                                            "Push to GitHub → Actions builds APK → paste Releases/latest URL",
+                                            "GitHub पर पुश करें → Actions से APK बनेगा → Releases लिंक यहाँ डालें"
+                                        )
+                                    )
+                                },
+                                singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

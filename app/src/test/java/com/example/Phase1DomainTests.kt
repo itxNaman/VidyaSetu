@@ -2,6 +2,7 @@ package com.example
 
 import com.example.core.CryptoUtils
 import com.example.core.CsvStudentParser
+import com.example.core.ExternalActions
 import com.example.data.model.AppModulePermission
 import com.example.data.model.AttendanceStatus
 import com.example.data.model.EducationBoard
@@ -10,6 +11,7 @@ import com.example.data.model.SchoolWing
 import com.example.data.model.UserRole
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.security.MessageDigest
@@ -90,5 +92,20 @@ class Phase1DomainTests {
         val daySessions = RollCallSession.forWing(SchoolWing.DAY_SCHOLAR)
         assertEquals(listOf(RollCallSession.DAILY), daySessions)
         assertEquals(AttendanceStatus.ON_LEAVE, AttendanceStatus.fromRaw("on_leave"))
+    }
+
+    @Test
+    fun externalActions_normalizeWebUrl_handlesGitHubLinksSafely() {
+        assertEquals(
+            "https://github.com/school/vidyasetu/releases/latest",
+            ExternalActions.normalizeWebUrl("  github.com/school/vidyasetu/releases/latest  ")
+        )
+        assertEquals(
+            "https://github.com/school/vidyasetu/releases/latest",
+            ExternalActions.normalizeWebUrl("HTTPS://github.com/school/vidyasetu/releases/latest")
+        )
+        assertNull(ExternalActions.normalizeWebUrl("   "))
+        assertNull(ExternalActions.normalizeWebUrl("javascript:alert(1)"))
+        assertNull(ExternalActions.normalizeWebUrl("ftp://example.com/app.apk"))
     }
 }
