@@ -63,8 +63,12 @@ class SessionViewModel(
             } else {
                 val role = UserRole.fromRaw(profile.role)
                 authRepo.observeRolePermission(role.name).map { rolePerm: RolePermission? ->
-                    val modules = rolePerm?.allowedModules?.toSet()
-                        ?: AppModulePermission.defaultPermissionsFor(role).toSet()
+                    val modules = if (role == UserRole.OWNER) {
+                        AppModulePermission.entries.map { it.name }.toSet()
+                    } else {
+                        rolePerm?.allowedModules?.toSet()
+                            ?: AppModulePermission.defaultPermissionsFor(role).toSet()
+                    }
                     SessionResolution.Active(
                         profile = profile,
                         role = role,

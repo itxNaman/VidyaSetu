@@ -10,6 +10,11 @@ import com.example.data.model.AcademicClass
 import com.example.data.model.AccountClaim
 import com.example.data.model.AuditLog
 import com.example.data.model.Branch
+import com.example.data.model.Announcement
+import com.example.data.model.AnnouncementAudience
+import com.example.data.model.AttendanceRecord
+import com.example.data.model.LeaveRequest
+import com.example.data.model.LeaveStatus
 import com.example.data.model.RolePermission
 import com.example.data.model.School
 import com.example.data.model.SchoolWing
@@ -17,27 +22,35 @@ import com.example.data.model.Student
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRole
 import com.example.data.repository.AuthAndSessionRepository
+import com.example.data.repository.OperationsRepository
 import com.example.data.repository.SchoolRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AdminViewModel(
     private val schoolRepo: SchoolRepository,
     private val authRepo: AuthAndSessionRepository,
+    private val opsRepo: OperationsRepository,
     private val currentUserId: String
 ) : ViewModel() {
 
     private val _actionMessage = MutableStateFlow<String?>(null)
     val actionMessage: StateFlow<String?> = _actionMessage.asStateFlow()
+
+    private val _selectedDateKey = MutableStateFlow(OperationsRepository.todayDateKey())
+    val selectedDateKey: StateFlow<String> = _selectedDateKey.asStateFlow()
 
     val schoolState: StateFlow<UiState<School?>> = schoolRepo.observeSchool()
         .asUiState("Failed to load school settings")
@@ -59,6 +72,21 @@ class AdminViewModel(
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val attendanceState: StateFlow<UiState<List<AttendanceRecord>>> = _selectedDateKey
+        .flatMapLatest { date -> opsRepo.observeAttendanceByDate(date) }
+        .asUiState("Failed to load attendance")
+
+    val offlineCachedAttendance: StateFlow<List<AttendanceRecord>> = _selectedDateKey
+        .flatMapLatest { date -> opsRepo.observeOfflineCachedAttendance(date) }
+        .catch { emit(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val leaveRequestsState: StateFlow<UiState<List<LeaveRequest>>> = opsRepo.observeLeaveRequestsForStaff()
+        .asUiState("Failed to load leave requests")
+
+    val announcementsState: StateFlow<UiState<List<Announcement>>> = opsRepo.observeAnnouncementsForStaff()
+        .asUiState("Failed to load announcements")
+
     val usersState: StateFlow<UiState<List<UserProfile>>> = schoolRepo.observeUsers()
         .asUiState("Failed to load active accounts")
 
@@ -73,6 +101,101 @@ class AdminViewModel(
 
     fun clearMessage() {
         _actionMessage.value = null
+    }
+
+    fun setSelectedDateKey(dateKey: String) {
+        if (dateKey.isNotBlank()) _selectedDateKey.value = dateKey.trim()
+    }
+
+    fun saveAttendanceBatch(
+        records: List<AttendanceRecord>,
+        actor: UserProfile,
+        queueOfflineOnly: Boolean,
+        isHindi: Boolean
+    ) {
+        viewModelScope.launch {
+            opsRepo.saveAttendanceBatchOfflineCapable(records, actor, queueOfflineOnly).fold(
+                onSuccess = { syncedLive ->
+                    _actionMessage.value = if (syncedLive) {
+                        if (isHindi) "${records.size} छात्रों की उपस्थिति सहेजी गई"
+                        else "Saved attendance for ${records.size} student(s)"
+                    } else {
+                        if (isHindi) "ऑफ़लाइन उपस्थिति सहेजी गई — नेटवर्क पर सिंक होगी"
+                        else "Saved offline attendance — will sync automatically"
+                    }
+                },
+                onFailure = { e -> _actionMessage.value = friendlyErrorMessage(e, isHindi) }
+            )
+        }
+    }
+
+    fun reviewLeaveRequest(
+        request: LeaveRequest,
+        newStatus: LeaveStatus,
+        reviewNote: String,
+        actor: UserProfile,
+        isHindi: Boolean
+    ) {
+        viewModelScope.launch {
+            opsRepo.reviewLeaveRequest(request, newStatus, reviewNote, actor).fold(
+                onSuccess = {
+                    _actionMessage.value = if (newStatus == LeaveStatus.APPROVED) {
+                        if (isHindi) "${request.studentName} का अवकाश स्वीकृत"
+                        else "Approved leave for ${request.studentName}"
+                    } else {
+                        if (isHindi) "${request.studentName} का अवकाश अस्वीकृत"
+                        else "Rejected leave for ${request.studentName}"
+                    }
+                },
+                onFailure = { e -> _actionMessage.value = friendlyErrorMessage(e, isHindi) }
+            )
+        }
+    }
+
+    fun postAnnouncement(
+        title: String,
+        titleHi: String,
+        body: String,
+        bodyHi: String,
+        audience: AnnouncementAudience,
+        branchId: String,
+        urgent: Boolean,
+        pinned: Boolean,
+        actor: UserProfile,
+        isHindi: Boolean,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            opsRepo.postAnnouncement(title, titleHi, body, bodyHi, audience, branchId, urgent, pinned, actor).fold(
+                onSuccess = {
+                    _actionMessage.value = if (isHindi) "सूचना प्रकाशित हो गई" else "Notice published"
+                    onDone()
+                },
+                onFailure = { e -> _actionMessage.value = friendlyErrorMessage(e, isHindi) }
+            )
+        }
+    }
+
+    fun acknowledgeAnnouncement(announcementId: String, isHindi: Boolean) {
+        viewModelScope.launch {
+            opsRepo.acknowledgeAnnouncement(announcementId).fold(
+                onSuccess = {
+                    _actionMessage.value = if (isHindi) "पढ़े जाने की पुष्टि हुई" else "Notice marked as read"
+                },
+                onFailure = { e -> _actionMessage.value = friendlyErrorMessage(e, isHindi) }
+            )
+        }
+    }
+
+    fun deleteAnnouncement(announcementId: String, title: String, actor: UserProfile, isHindi: Boolean) {
+        viewModelScope.launch {
+            opsRepo.deleteAnnouncement(announcementId, title, actor).fold(
+                onSuccess = {
+                    _actionMessage.value = if (isHindi) "सूचना हटाई गई" else "Notice removed"
+                },
+                onFailure = { e -> _actionMessage.value = friendlyErrorMessage(e, isHindi) }
+            )
+        }
     }
 
     fun saveStudent(

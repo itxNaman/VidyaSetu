@@ -96,10 +96,75 @@ data class CachedStudentEntity(
 @Entity(tableName = "pending_sync_actions")
 data class PendingSyncActionEntity(
     @PrimaryKey val id: String,
-    val actionType: String, // CREATE_STUDENT, UPDATE_STUDENT, SOFT_DELETE_STUDENT, RESTORE_STUDENT
+    val actionType: String, // CREATE_STUDENT, UPDATE_STUDENT, MARK_ATTENDANCE
     val targetId: String,
     val payloadJson: String,
     val status: String = "PENDING", // PENDING, FAILED
     val errorMessage: String = "",
     val createdAtMillis: Long = System.currentTimeMillis()
 )
+
+@Entity(tableName = "cached_attendance")
+data class CachedAttendanceEntity(
+    @PrimaryKey val id: String,
+    val studentId: String,
+    val admissionNo: String,
+    val studentName: String,
+    val branchId: String,
+    val wing: String,
+    val board: String,
+    val classId: String,
+    val className: String,
+    val section: String,
+    val dateKey: String,
+    val session: String,
+    val status: String,
+    val remarks: String,
+    val parentUidsCsv: String,
+    val markedByUid: String,
+    val markedByName: String,
+    val updatedAtMillis: Long
+) {
+    fun toDomain(): com.example.data.model.AttendanceRecord = com.example.data.model.AttendanceRecord(
+        id = id,
+        studentId = studentId,
+        admissionNo = admissionNo,
+        studentName = studentName,
+        branchId = branchId,
+        wing = wing,
+        board = board,
+        classId = classId,
+        className = className,
+        section = section,
+        dateKey = dateKey,
+        session = session,
+        status = status,
+        remarks = remarks,
+        parentUids = parentUidsCsv.split(",").filter { it.isNotBlank() },
+        markedByUid = markedByUid,
+        markedByName = markedByName
+    )
+
+    companion object {
+        fun fromDomain(r: com.example.data.model.AttendanceRecord): CachedAttendanceEntity = CachedAttendanceEntity(
+            id = r.id,
+            studentId = r.studentId,
+            admissionNo = r.admissionNo,
+            studentName = r.studentName,
+            branchId = r.branchId,
+            wing = r.wing,
+            board = r.board,
+            classId = r.classId,
+            className = r.className,
+            section = r.section,
+            dateKey = r.dateKey,
+            session = r.session,
+            status = r.status,
+            remarks = r.remarks,
+            parentUidsCsv = r.parentUids.joinToString(","),
+            markedByUid = r.markedByUid,
+            markedByName = r.markedByName,
+            updatedAtMillis = System.currentTimeMillis()
+        )
+    }
+}

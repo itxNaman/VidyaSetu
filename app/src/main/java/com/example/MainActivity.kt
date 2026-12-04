@@ -47,6 +47,7 @@ import com.example.core.tr
 import com.example.data.local.AppDatabase
 import com.example.data.model.UserRole
 import com.example.data.repository.AuthAndSessionRepository
+import com.example.data.repository.OperationsRepository
 import com.example.data.repository.SchoolRepository
 import com.example.ui.admin.AdminShell
 import com.example.ui.auth.ActivationScreen
@@ -78,7 +79,7 @@ class MainActivity : ComponentActivity() {
             applicationContext,
             AppDatabase::class.java,
             "vidyasetu_offline.db"
-        ).build()
+        ).addMigrations(AppDatabase.MIGRATION_1_2).build()
 
         val databaseId = getString(R.string.firestore_database_id)
         val firestore = FirebaseFirestore.getInstance(databaseId).apply {
@@ -187,6 +188,7 @@ private fun AuthenticatedAppContent(
     val scope = rememberCoroutineScope()
     val authRepo = remember(firestore) { AuthAndSessionRepository(firestore) }
     val schoolRepo = remember(firestore, localDb) { SchoolRepository(firestore, localDb.schoolDao()) }
+    val opsRepo = remember(firestore, localDb) { OperationsRepository(firestore, localDb.schoolDao()) }
 
     val sessionViewModel: SessionViewModel = viewModel(
         key = "session_$uid",
@@ -292,7 +294,7 @@ private fun AuthenticatedAppContent(
                     key = "parent_$uid",
                     factory = viewModelFactory {
                         initializer {
-                            ParentViewModel(schoolRepo, uid)
+                            ParentViewModel(schoolRepo, opsRepo, uid)
                         }
                     }
                 )
@@ -311,7 +313,7 @@ private fun AuthenticatedAppContent(
                     key = "admin_$uid",
                     factory = viewModelFactory {
                         initializer {
-                            AdminViewModel(schoolRepo, authRepo, uid)
+                            AdminViewModel(schoolRepo, authRepo, opsRepo, uid)
                         }
                     }
                 )

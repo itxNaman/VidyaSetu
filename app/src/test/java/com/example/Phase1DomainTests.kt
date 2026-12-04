@@ -3,7 +3,9 @@ package com.example
 import com.example.core.CryptoUtils
 import com.example.core.CsvStudentParser
 import com.example.data.model.AppModulePermission
+import com.example.data.model.AttendanceStatus
 import com.example.data.model.EducationBoard
+import com.example.data.model.RollCallSession
 import com.example.data.model.SchoolWing
 import com.example.data.model.UserRole
 import org.junit.Assert.assertEquals
@@ -64,10 +66,29 @@ class Phase1DomainTests {
 
         val wardenModules = AppModulePermission.defaultPermissionsFor(UserRole.WARDEN)
         assertTrue(AppModulePermission.STUDENTS_EDIT.name in wardenModules)
+        assertTrue(AppModulePermission.ATTENDANCE_MARK.name in wardenModules)
+        assertTrue(AppModulePermission.LEAVES_APPROVE.name in wardenModules)
         assertFalse(AppModulePermission.RBAC_EDIT.name in wardenModules)
 
         val accountantModules = AppModulePermission.defaultPermissionsFor(UserRole.ACCOUNTANT)
         assertTrue(AppModulePermission.STUDENTS_VIEW.name in accountantModules)
-        assertFalse(AppModulePermission.STUDENTS_EDIT.name in accountantModules)
+        assertFalse(AppModulePermission.ATTENDANCE_MARK.name in accountantModules)
+    }
+
+    @Test
+    fun rollCallSessions_separateHostelThreeSessionsAndDaySingleSession() {
+        val hostelSessions = RollCallSession.forWing(SchoolWing.HOSTEL)
+        assertEquals(
+            listOf(
+                RollCallSession.HOSTEL_MORNING,
+                RollCallSession.HOSTEL_EVENING,
+                RollCallSession.HOSTEL_NIGHT
+            ),
+            hostelSessions
+        )
+
+        val daySessions = RollCallSession.forWing(SchoolWing.DAY_SCHOLAR)
+        assertEquals(listOf(RollCallSession.DAILY), daySessions)
+        assertEquals(AttendanceStatus.ON_LEAVE, AttendanceStatus.fromRaw("on_leave"))
     }
 }

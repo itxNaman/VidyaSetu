@@ -22,8 +22,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.LocalHospital
@@ -38,35 +41,45 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.ExternalActions
+import com.example.core.LocalAppLanguage
 import com.example.core.ThemeModePreference
 import com.example.core.UiState
 import com.example.core.UserAppPreferences
 import com.example.core.tr
+import com.example.data.model.Announcement
+import com.example.data.model.AttendanceRecord
+import com.example.data.model.AttendanceStatus
 import com.example.data.model.School
 import com.example.data.model.SchoolWing
 import com.example.data.model.Student
 import com.example.data.model.UserProfile
+import com.example.data.repository.OperationsRepository
 import com.example.ui.admin.SettingsScreen
 import com.example.ui.components.ApkUpdateBanner
 import com.example.ui.components.EmptyStateCard
@@ -75,9 +88,12 @@ import com.example.ui.components.WingBadge
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.viewmodel.ParentViewModel
 
-private enum class ParentTab(val titleEn: String, val titleHi: String) {
-    HOME("My Child", "मेरा बच्चा"),
-    SETTINGS("Settings", "सेटिंग्स")
+private enum class ParentTab(val titleEn: String, val titleHi: String, val icon: ImageVector) {
+    HOME("My Child", "मेरा बच्चा", Icons.Filled.Home),
+    ATTENDANCE("Attendance", "हाज़िरी", Icons.Filled.FactCheck),
+    LEAVES("Leaves", "अवकाश", Icons.Filled.EventBusy),
+    NOTICES("Notices", "सूचनाएं", Icons.Filled.Campaign),
+    SETTINGS("Settings", "सेटिंग्स", Icons.Filled.Settings)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,10 +110,29 @@ fun ParentShell(
 ) {
     val childrenState by viewModel.childrenState.collectAsStateWithLifecycle()
     val schoolState by viewModel.schoolState.collectAsStateWithLifecycle()
+    val attendanceState by viewModel.attendanceState.collectAsStateWithLifecycle()
+    val leaveRequestsState by viewModel.leaveRequestsState.collectAsStateWithLifecycle()
+    val announcementsState by viewModel.announcementsState.collectAsStateWithLifecycle()
     val selectedChildId by viewModel.selectedStudentId.collectAsStateWithLifecycle()
+    val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
+
+    val isHindi = preferences.language == "hi"
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(actionMessage) {
+        val msg = actionMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearMessage()
+        }
+    }
 
     var currentTab by remember { mutableStateOf(ParentTab.HOME) }
     val school = (schoolState as? UiState.Success)?.data
+    val children = (childrenState as? UiState.Success)?.data.orEmpty()
+    val selectedChild = children.firstOrNull { it.id == selectedChildId } ?: children.firstOrNull()
+    val attendanceRecords = (attendanceState as? UiState.Success)?.data.orEmpty()
+    val leaveRequests = (leaveRequestsState as? UiState.Success)?.data.orEmpty()
+    val announcements = (announcementsState as? UiState.Success)?.data.orEmpty()
 
     if (currentTab != ParentTab.HOME) {
         BackHandler { currentTab = ParentTab.HOME }
@@ -105,6 +140,7 @@ fun ParentShell(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -125,9 +161,11 @@ fun ParentShell(
                 actions = {
                     LanguageToggleChip(
                         currentLanguage = preferences.language,
-                        onToggle = onSetLanguage,
-                        modifier = Modifier.padding(end = 12.dp)
+                        onToggle = onSetLanguage
                     )
+                    IconButton(onClick = { currentTab = ParentTab.SETTINGS }) {
+                        Icon(Icons.Filled.Settings, contentDescription = tr("Settings", "सेटिंग्स"))
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
@@ -135,19 +173,17 @@ fun ParentShell(
             )
         },
         bottomBar = {
+            val bottomTabs = listOf(ParentTab.HOME, ParentTab.ATTENDANCE, ParentTab.LEAVES, ParentTab.NOTICES)
             NavigationBar {
-                NavigationBarItem(
-                    selected = currentTab == ParentTab.HOME,
-                    onClick = { currentTab = ParentTab.HOME },
-                    icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                    label = { Text(tr(ParentTab.HOME.titleEn, ParentTab.HOME.titleHi)) }
-                )
-                NavigationBarItem(
-                    selected = currentTab == ParentTab.SETTINGS,
-                    onClick = { currentTab = ParentTab.SETTINGS },
-                    icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                    label = { Text(tr(ParentTab.SETTINGS.titleEn, ParentTab.SETTINGS.titleHi)) }
-                )
+                bottomTabs.forEach { tab ->
+                    NavigationBarItem(
+                        selected = currentTab == tab,
+                        onClick = { currentTab = tab },
+                        icon = { Icon(tab.icon, contentDescription = tr(tab.titleEn, tab.titleHi)) },
+                        label = { Text(tr(tab.titleEn, tab.titleHi), maxLines = 1) },
+                        modifier = Modifier.testTag("parent_nav_${tab.name.lowercase()}")
+                    )
+                }
             }
         }
     ) { innerPadding ->
@@ -161,7 +197,40 @@ fun ParentShell(
                     childrenState = childrenState,
                     school = school,
                     selectedChildId = selectedChildId,
-                    onSelectChild = { viewModel.selectChild(it) }
+                    todayRecords = attendanceRecords.filter { it.dateKey == OperationsRepository.todayDateKey() },
+                    announcements = announcements,
+                    onSelectChild = { viewModel.selectChild(it) },
+                    onOpenAttendance = { currentTab = ParentTab.ATTENDANCE },
+                    onOpenNotices = { currentTab = ParentTab.NOTICES }
+                )
+
+                ParentTab.ATTENDANCE -> ParentAttendanceTab(
+                    selectedChild = selectedChild,
+                    records = attendanceRecords
+                )
+
+                ParentTab.LEAVES -> ParentLeavesTab(
+                    selectedChild = selectedChild,
+                    leaveRequests = leaveRequests,
+                    onSubmitLeave = { student, type, start, end, reason, escort ->
+                        viewModel.submitLeaveRequest(
+                            student = student,
+                            leaveType = type,
+                            startDate = start,
+                            endDate = end,
+                            reason = reason,
+                            outingEscortName = escort,
+                            actor = profile,
+                            isHindi = isHindi
+                        )
+                    }
+                )
+
+                ParentTab.NOTICES -> ParentNoticesTab(
+                    selectedChild = selectedChild,
+                    currentUid = profile.id,
+                    announcements = announcements,
+                    onAcknowledge = { annId -> viewModel.acknowledgeAnnouncement(annId, isHindi) }
                 )
 
                 ParentTab.SETTINGS -> SettingsScreen(
@@ -184,9 +253,14 @@ private fun ParentHomeContent(
     childrenState: UiState<List<Student>>,
     school: School?,
     selectedChildId: String?,
-    onSelectChild: (String) -> Unit
+    todayRecords: List<AttendanceRecord>,
+    announcements: List<Announcement>,
+    onSelectChild: (String) -> Unit,
+    onOpenAttendance: () -> Unit,
+    onOpenNotices: () -> Unit
 ) {
     val context = LocalContext.current
+    val isHindi = LocalAppLanguage.current == "hi"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -256,6 +330,10 @@ private fun ParentHomeContent(
                     }
 
                     val selectedChild = children.firstOrNull { it.id == selectedChildId } ?: children.first()
+                    val childTodayAtt = todayRecords.filter { it.studentId == selectedChild.id }
+                    val topNotice = announcements.firstOrNull {
+                        it.audience == "ALL" || it.audience == selectedChild.wing
+                    }
 
                     // Hero Card
                     item {
@@ -303,6 +381,89 @@ private fun ParentHomeContent(
                                             style = MaterialTheme.typography.labelLarge
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    // Today's Attendance Pulse Card
+                    item {
+                        val latestAtt = childTodayAtt.firstOrNull()
+                        val attStatus = latestAtt?.let { AttendanceStatus.fromRaw(it.status) }
+                        Card(
+                            onClick = onOpenAttendance,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            shape = RoundedCornerShape(18.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.FactCheck, null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = tr("Today's Attendance", "आज की उपस्थिति"),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (attStatus != null) {
+                                                if (isHindi) attStatus.labelHi else attStatus.labelEn
+                                            } else {
+                                                tr("Tap to view roll-call history", "पूरा रिकॉर्ड देखने के लिए टैप करें")
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (attStatus != null) {
+                                    Surface(
+                                        color = if (attStatus == AttendanceStatus.ABSENT) MaterialTheme.colorScheme.errorContainer
+                                        else MaterialTheme.colorScheme.primaryContainer,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = attStatus.shortCode,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Latest Notice Card
+                    if (topNotice != null) {
+                        item {
+                            val titleDisp = if (isHindi && topNotice.titleHi.isNotBlank()) topNotice.titleHi else topNotice.title
+                            val bodyDisp = if (isHindi && topNotice.bodyHi.isNotBlank()) topNotice.bodyHi else topNotice.body
+                            Card(
+                                onClick = onOpenNotices,
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (topNotice.urgent) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                                    else MaterialTheme.colorScheme.secondaryContainer
+                                ),
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Filled.Campaign, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = tr("Latest School Notice", "ताज़ा स्कूल सूचना"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(text = titleDisp, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(text = bodyDisp, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                                 }
                             }
                         }
@@ -429,7 +590,7 @@ private fun ParentHomeContent(
                         }
                     }
 
-                    // Privacy & Upcoming Modules Info Card (no dead buttons)
+                    // Phase 2 Active & Upcoming Modules Info
                     item {
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -441,7 +602,7 @@ private fun ParentHomeContent(
                                     Icon(Icons.Filled.Badge, null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = tr("Phase 1 Active • Next Updates", "चरण 1 सक्रिय • आगामी सुविधाएं"),
+                                        text = tr("Phase 2 Active • Next Updates", "चरण 2 सक्रिय • आगामी सुविधाएं"),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -449,8 +610,8 @@ private fun ParentHomeContent(
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     text = tr(
-                                        "Your account is strictly isolated to your linked child(ren). Upcoming phases will unlock Daily & Hostel Attendance, Zero-Fee UPI Receipts, Homework & ICSE/CBSE Report Cards, and Hostel Pocket-Money Wallet.",
-                                        "आपका खाता केवल आपके जुड़े बच्चों तक सीमित है। अगले चरणों में दैनिक/हॉस्टल उपस्थिति, UPI शुल्क रसीद, होमवर्क, रिपोर्ट कार्ड और हॉस्टल वॉलेट जुड़ेंगे।"
+                                        "Live Daily & Hostel Roll-Call, Leave/Outing Requests, and School Notices are active. Upcoming Phase 3 unlocks Zero-Fee UPI Fee Receipts & Ledger.",
+                                        "दैनिक व हॉस्टल उपस्थिति, अवकाश आवेदन और स्कूल सूचनाएं सक्रिय हैं। अगले चरण 3 में UPI शुल्क रसीद जुड़ेंगी।"
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

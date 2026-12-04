@@ -78,6 +78,37 @@ service cloud.firestore {
               currentUserDoc().role in ['OWNER', 'PRINCIPAL', 'RECEPTIONIST', 'WARDEN', 'TEACHER']);
     }
 
+    function isAttendanceWriter() {
+      return isBootstrappedOwner() ||
+             (userDocExists() &&
+              currentUserDoc().active == true &&
+              currentUserDoc().role in ['OWNER', 'PRINCIPAL', 'TEACHER', 'WARDEN']);
+    }
+
+    function isLeaveApprover() {
+      return isBootstrappedOwner() ||
+             (userDocExists() &&
+              currentUserDoc().active == true &&
+              currentUserDoc().role in ['OWNER', 'PRINCIPAL', 'TEACHER', 'WARDEN']);
+    }
+
+    function isAnnouncementWriter() {
+      return isBootstrappedOwner() ||
+             (userDocExists() &&
+              currentUserDoc().active == true &&
+              currentUserDoc().role in ['OWNER', 'PRINCIPAL', 'TEACHER', 'WARDEN', 'RECEPTIONIST']);
+    }
+
+    function isParentOfStudent(studentId) {
+      return isSignedIn() &&
+             userDocExists() &&
+             currentUserDoc().active == true &&
+             currentUserDoc().role == 'PARENT' &&
+             exists(/databases/$(database)/documents/students/$(studentId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/students/$(studentId)).data.parentUids &&
+             get(/databases/$(database)/documents/students/$(studentId)).data.deleted == false;
+    }
+
     function isValidRole(role) {
       return role in ['OWNER', 'PRINCIPAL', 'TEACHER', 'ACCOUNTANT', 'WARDEN', 'RECEPTIONIST', 'DRIVER', 'PARENT'];
     }
@@ -205,11 +236,73 @@ service cloud.firestore {
       return isStringBounded(data.actorUid, 1, 128) &&
              isStringBounded(data.actorName, 1, 100) &&
              isStringBounded(data.actorRole, 1, 30) &&
-             data.action in ['CREATE', 'UPDATE', 'SOFT_DELETE', 'RESTORE', 'IMPORT', 'CLAIM_ACCOUNT', 'RBAC_CHANGE'] &&
+             data.action in ['CREATE', 'UPDATE', 'SOFT_DELETE', 'RESTORE', 'IMPORT', 'CLAIM_ACCOUNT', 'RBAC_CHANGE', 'ATTENDANCE', 'LEAVE_REVIEW', 'ANNOUNCEMENT'] &&
              isStringBounded(data.targetCollection, 1, 60) &&
              isStringBounded(data.targetId, 1, 128) &&
              isStringBounded(data.summary, 1, 300) &&
              isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAttendanceRecord(data) {
+      return isStringBounded(data.studentId, 1, 128) &&
+             isOptionalStringBounded(data, 'admissionNo', 30) &&
+             isStringBounded(data.studentName, 2, 100) &&
+             isStringBounded(data.branchId, 1, 128) &&
+             data.wing in ['HOSTEL', 'DAY_SCHOLAR'] &&
+             data.board in ['ICSE', 'CBSE'] &&
+             isStringBounded(data.classId, 1, 128) &&
+             isStringBounded(data.className, 1, 40) &&
+             isStringBounded(data.section, 1, 10) &&
+             isStringBounded(data.dateKey, 8, 12) &&
+             data.session in ['DAILY', 'HOSTEL_MORNING', 'HOSTEL_EVENING', 'HOSTEL_NIGHT'] &&
+             data.status in ['PRESENT', 'ABSENT', 'LATE', 'ON_LEAVE'] &&
+             isOptionalStringBounded(data, 'remarks', 200) &&
+             isStringListBounded(data.parentUids, 5) &&
+             isStringBounded(data.markedByUid, 1, 128) &&
+             isStringBounded(data.markedByName, 1, 100) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeaveRequest(data) {
+      return isStringBounded(data.studentId, 1, 128) &&
+             isOptionalStringBounded(data, 'admissionNo', 30) &&
+             isStringBounded(data.studentName, 2, 100) &&
+             isStringBounded(data.branchId, 1, 128) &&
+             data.wing in ['HOSTEL', 'DAY_SCHOLAR'] &&
+             data.board in ['ICSE', 'CBSE'] &&
+             isStringBounded(data.className, 1, 40) &&
+             isOptionalStringBounded(data, 'section', 10) &&
+             data.leaveType in ['SICK_LEAVE', 'HOME_VISIT', 'FAMILY_EVENT'] &&
+             isStringBounded(data.startDate, 8, 15) &&
+             isStringBounded(data.endDate, 8, 15) &&
+             isStringBounded(data.reason, 2, 300) &&
+             isOptionalStringBounded(data, 'outingEscortName', 100) &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isStringListBounded(data.parentUids, 5) &&
+             isStringBounded(data.requestedByUid, 1, 128) &&
+             isStringBounded(data.requestedByName, 1, 100) &&
+             isOptionalStringBounded(data, 'reviewedByUid', 128) &&
+             isOptionalStringBounded(data, 'reviewedByName', 100) &&
+             isOptionalStringBounded(data, 'reviewNote', 250) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return isStringBounded(data.title, 2, 140) &&
+             isOptionalStringBounded(data, 'titleHi', 140) &&
+             isStringBounded(data.body, 2, 1000) &&
+             isOptionalStringBounded(data, 'bodyHi', 1000) &&
+             data.audience in ['ALL', 'HOSTEL', 'DAY_SCHOLAR', 'STAFF_ONLY'] &&
+             isStringBounded(data.branchId, 1, 128) &&
+             data.urgent is bool &&
+             data.pinned is bool &&
+             isStringListBounded(data.acknowledgedByUids, 400) &&
+             isStringBounded(data.createdByUid, 1, 128) &&
+             isStringBounded(data.createdByName, 1, 100) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
     }
 
     // --- Collection Rules ---
@@ -406,6 +499,82 @@ service cloud.firestore {
                        incoming().actorUid == request.auth.uid &&
                        isValidAuditLog(incoming());
       allow update, delete: if false;
+    }
+
+    // 9. Attendance Records (Phase 2: Day Daily + Hostel Morning/Evening/Night Roll-Call)
+    match /attendanceRecords/{recordId} {
+      allow get, list: if (isSignedIn() && request.auth.uid in existing().parentUids) || isActiveStaff();
+      allow create: if isAttendanceWriter() &&
+                       isValidId(recordId) &&
+                       incoming().keys().hasAll(['studentId', 'studentName', 'branchId', 'wing', 'board', 'classId', 'className', 'section', 'dateKey', 'session', 'status', 'parentUids', 'markedByUid', 'markedByName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['studentId', 'admissionNo', 'studentName', 'branchId', 'wing', 'board', 'classId', 'className', 'section', 'dateKey', 'session', 'status', 'remarks', 'parentUids', 'markedByUid', 'markedByName', 'createdAt', 'updatedAt']) &&
+                       incoming().markedByUid == request.auth.uid &&
+                       isValidAttendanceRecord(incoming());
+      allow update: if isAttendanceWriter() &&
+                       isValidId(recordId) &&
+                       isValidAttendanceRecord(incoming()) &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().dateKey == existing().dateKey &&
+                       incoming().session == existing().session &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().markedByUid == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'remarks', 'parentUids', 'markedByUid', 'markedByName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 10. Leave & Hostel Outing Requests (Phase 2: Parents submit for linked child only; Staff approve)
+    match /leaveRequests/{leaveId} {
+      allow get, list: if (isSignedIn() && (request.auth.uid in existing().parentUids || existing().requestedByUid == request.auth.uid)) ||
+                           isActiveStaff();
+      allow create: if isSignedIn() &&
+                       isValidId(leaveId) &&
+                       incoming().keys().hasAll(['studentId', 'studentName', 'branchId', 'wing', 'board', 'className', 'leaveType', 'startDate', 'endDate', 'reason', 'status', 'parentUids', 'requestedByUid', 'requestedByName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['studentId', 'admissionNo', 'studentName', 'branchId', 'wing', 'board', 'className', 'section', 'leaveType', 'startDate', 'endDate', 'reason', 'outingEscortName', 'status', 'parentUids', 'requestedByUid', 'requestedByName', 'reviewedByUid', 'reviewedByName', 'reviewNote', 'createdAt', 'updatedAt']) &&
+                       incoming().requestedByUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       (!('reviewedByUid' in incoming()) || incoming().reviewedByUid == '') &&
+                       isValidLeaveRequest(incoming()) &&
+                       (isActiveStaff() || (isParentOfStudent(incoming().studentId) && request.auth.uid in incoming().parentUids));
+      allow update: if isLeaveApprover() &&
+                       isValidId(leaveId) &&
+                       isValidLeaveRequest(incoming()) &&
+                       incoming().studentId == existing().studentId &&
+                       incoming().requestedByUid == existing().requestedByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().reviewedByUid == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByUid', 'reviewedByName', 'reviewNote', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 11. School Announcements & Circulars (Phase 2: Staff post; Parents read non-staff notices & ack own uid)
+    match /announcements/{announcementId} {
+      allow get, list: if isActiveStaff() ||
+                           (isSignedIn() && userDocExists() && currentUserDoc().active == true &&
+                            existing().audience in ['ALL', 'HOSTEL', 'DAY_SCHOLAR']);
+      allow create: if isAnnouncementWriter() &&
+                       isValidId(announcementId) &&
+                       incoming().keys().hasAll(['title', 'body', 'audience', 'branchId', 'urgent', 'pinned', 'acknowledgedByUids', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'titleHi', 'body', 'bodyHi', 'audience', 'branchId', 'urgent', 'pinned', 'acknowledgedByUids', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt']) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidAnnouncement(incoming());
+      allow update: if isValidId(announcementId) && isValidAnnouncement(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           isAnnouncementWriter() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'titleHi', 'body', 'bodyHi', 'audience', 'branchId', 'urgent', 'pinned', 'updatedAt'])
+                         ) || (
+                           isSignedIn() &&
+                           userDocExists() &&
+                           currentUserDoc().active == true &&
+                           (isActiveStaff() || existing().audience in ['ALL', 'HOSTEL', 'DAY_SCHOLAR']) &&
+                           incoming().acknowledgedByUids.hasAll(existing().acknowledgedByUids) &&
+                           request.auth.uid in incoming().acknowledgedByUids &&
+                           incoming().acknowledgedByUids.size() <= 400 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['acknowledgedByUids'])
+                         )
+                       );
+      allow delete: if isAdminOrPrincipal() && isValidId(announcementId);
     }
   }
 }

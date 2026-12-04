@@ -3,15 +3,16 @@ package com.example.ui.admin
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -21,14 +22,17 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,10 +59,16 @@ private enum class AdminDestination(
     val requiredModule: String?
 ) {
     DASHBOARD("Home", "होम", Icons.Filled.Dashboard, null),
+    ATTENDANCE("Roll-Call", "हाज़िरी", Icons.Filled.FactCheck, AppModulePermission.ATTENDANCE_MARK.name),
     STUDENTS("Students", "छात्र", Icons.Filled.Group, AppModulePermission.STUDENTS_VIEW.name),
-    ACCOUNTS("IDs", "आईडी", Icons.Filled.Badge, AppModulePermission.USERS_MANAGE.name),
-    SETUP("Setup", "सेटअप", Icons.Filled.Tune, AppModulePermission.SETUP_MANAGE.name),
-    SETTINGS("Settings", "सेटिंग्स", Icons.Filled.Settings, null)
+    OPERATIONS("Notices", "सूचनाएं", Icons.Filled.Campaign, null),
+    MANAGE("Manage", "प्रबंधन", Icons.Filled.Tune, null)
+}
+
+private enum class ManageSubTab(val labelEn: String, val labelHi: String) {
+    ACCOUNTS("Staff & Parent IDs", "आईडी"),
+    SETUP("School & RBAC", "सेटअप"),
+    SETTINGS("Settings", "सेटिंग्स")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,6 +92,11 @@ fun AdminShell(
     val classesState by viewModel.classesState.collectAsStateWithLifecycle()
     val studentsState by viewModel.studentsState.collectAsStateWithLifecycle()
     val cachedStudents by viewModel.offlineCachedStudents.collectAsStateWithLifecycle()
+    val selectedDateKey by viewModel.selectedDateKey.collectAsStateWithLifecycle()
+    val attendanceState by viewModel.attendanceState.collectAsStateWithLifecycle()
+    val cachedAttendance by viewModel.offlineCachedAttendance.collectAsStateWithLifecycle()
+    val leaveRequestsState by viewModel.leaveRequestsState.collectAsStateWithLifecycle()
+    val announcementsState by viewModel.announcementsState.collectAsStateWithLifecycle()
     val pendingActions by viewModel.pendingSyncActions.collectAsStateWithLifecycle()
     val usersState by viewModel.usersState.collectAsStateWithLifecycle()
     val claimsState by viewModel.claimsState.collectAsStateWithLifecycle()
@@ -106,8 +121,24 @@ fun AdminShell(
         }
     }
     var currentTab by remember { mutableStateOf(AdminDestination.DASHBOARD) }
+    var opsSubTab by remember { mutableIntStateOf(0) } // 0 = Leaves, 1 = Notices
+    var manageSubTab by remember { mutableStateOf(ManageSubTab.SETTINGS) }
     var triggerAddStudent by remember { mutableStateOf(false) }
     var triggerCsvImport by remember { mutableStateOf(false) }
+
+    val availableManageTabs = remember(allowedModules) {
+        buildList {
+            if (AppModulePermission.USERS_MANAGE.name in allowedModules) add(ManageSubTab.ACCOUNTS)
+            if (AppModulePermission.SETUP_MANAGE.name in allowedModules) add(ManageSubTab.SETUP)
+            add(ManageSubTab.SETTINGS)
+        }
+    }
+
+    LaunchedEffect(availableManageTabs) {
+        if (manageSubTab !in availableManageTabs) {
+            manageSubTab = availableManageTabs.first()
+        }
+    }
 
     if (currentTab != AdminDestination.DASHBOARD) {
         BackHandler { currentTab = AdminDestination.DASHBOARD }
@@ -117,6 +148,9 @@ fun AdminShell(
     val branches = (branchesState as? UiState.Success)?.data.orEmpty()
     val classes = (classesState as? UiState.Success)?.data.orEmpty()
     val students = (studentsState as? UiState.Success)?.data ?: cachedStudents
+    val attendance = (attendanceState as? UiState.Success)?.data ?: cachedAttendance
+    val leaveRequests = (leaveRequestsState as? UiState.Success)?.data.orEmpty()
+    val announcements = (announcementsState as? UiState.Success)?.data.orEmpty()
     val rolePermissions = (rolePermsState as? UiState.Success)?.data.orEmpty()
     val auditLogs = (auditLogsState as? UiState.Success)?.data.orEmpty()
 
@@ -190,6 +224,8 @@ fun AdminShell(
                             branchesState = branchesState,
                             studentsState = studentsState,
                             cachedStudents = cachedStudents,
+                            todayAttendance = attendance,
+                            leaveRequests = leaveRequests,
                             pendingActions = pendingActions,
                             usersState = usersState,
                             auditLogsState = auditLogsState,
@@ -198,6 +234,15 @@ fun AdminShell(
                             onSelectBranch = onSelectBranch,
                             onSelectWing = onSelectWing,
                             onSyncNow = { viewModel.syncOfflineQueue(profile, isHindi) },
+                            onNavigateAttendance = { currentTab = AdminDestination.ATTENDANCE },
+                            onNavigateLeaves = {
+                                opsSubTab = 0
+                                currentTab = AdminDestination.OPERATIONS
+                            },
+                            onNavigateNotices = {
+                                opsSubTab = 1
+                                currentTab = AdminDestination.OPERATIONS
+                            },
                             onNavigateStudents = { currentTab = AdminDestination.STUDENTS },
                             onNavigateAddStudent = {
                                 triggerAddStudent = true
@@ -207,8 +252,27 @@ fun AdminShell(
                                 triggerCsvImport = true
                                 currentTab = AdminDestination.STUDENTS
                             },
-                            onNavigateUsers = { currentTab = AdminDestination.ACCOUNTS },
-                            onNavigateSetup = { currentTab = AdminDestination.SETUP }
+                            onNavigateUsers = {
+                                manageSubTab = ManageSubTab.ACCOUNTS
+                                currentTab = AdminDestination.MANAGE
+                            },
+                            onNavigateSetup = {
+                                manageSubTab = ManageSubTab.SETUP
+                                currentTab = AdminDestination.MANAGE
+                            }
+                        )
+
+                        AdminDestination.ATTENDANCE -> AttendanceRollCallScreen(
+                            selectedDateKey = selectedDateKey,
+                            selectedBranchId = preferences.selectedBranchId,
+                            students = students,
+                            existingRecords = attendance,
+                            pendingActions = pendingActions,
+                            onChangeDate = { viewModel.setSelectedDateKey(it) },
+                            onSyncNow = { viewModel.syncOfflineQueue(profile, isHindi) },
+                            onSaveBatch = { recs, queueOffline ->
+                                viewModel.saveAttendanceBatch(recs, profile, queueOffline, isHindi)
+                            }
                         )
 
                         AdminDestination.STUDENTS -> StudentDirectoryScreen(
@@ -238,66 +302,108 @@ fun AdminShell(
                             }
                         )
 
-                        AdminDestination.ACCOUNTS -> UserAccountsScreen(
-                            school = school,
-                            branches = branches,
+                        AdminDestination.OPERATIONS -> LeavesAndNoticesScreen(
+                            currentProfile = profile,
+                            currentRole = role,
+                            allowedModules = allowedModules,
+                            selectedBranchId = preferences.selectedBranchId,
                             students = students,
-                            usersState = usersState,
-                            claimsState = claimsState,
-                            onIssueClaim = { id, pass, name, phone, r, bIds, wing, stuIds, onSuccess ->
-                                viewModel.issueAccountClaim(
-                                    schoolUserId = id,
-                                    rawPassword = pass,
-                                    fullName = name,
-                                    phone = phone,
-                                    role = r,
-                                    branchIds = bIds,
-                                    assignedWing = wing,
-                                    linkedStudentIds = stuIds,
-                                    actor = profile,
-                                    isHindi = isHindi,
-                                    onIssued = { issuedId -> onSuccess(issuedId, pass) }
-                                )
+                            leaveRequests = leaveRequests,
+                            announcements = announcements,
+                            initialSubTab = opsSubTab,
+                            onReviewLeave = { req, status, note ->
+                                viewModel.reviewLeaveRequest(req, status, note, profile, isHindi)
                             },
-                            onToggleUserActive = { u, active ->
-                                viewModel.toggleUserActive(u, active, profile, isHindi)
+                            onPostAnnouncement = { t, tHi, b, bHi, aud, br, urg, pin ->
+                                viewModel.postAnnouncement(t, tHi, b, bHi, aud, br, urg, pin, profile, isHindi)
+                            },
+                            onAcknowledgeAnnouncement = { annId ->
+                                viewModel.acknowledgeAnnouncement(annId, isHindi)
+                            },
+                            onDeleteAnnouncement = { annId, title ->
+                                viewModel.deleteAnnouncement(annId, title, profile, isHindi)
                             }
                         )
 
-                        AdminDestination.SETUP -> SchoolSetupScreen(
-                            allowedModules = allowedModules,
-                            school = school,
-                            branches = branches,
-                            classes = classes,
-                            rolePermissions = rolePermissions,
-                            auditLogs = auditLogs,
-                            onUpdateSchool = { n, hn, ph, upi, addr, yr, gh, vCode, vName ->
-                                viewModel.updateSchoolProfile(
-                                    n, hn, ph, upi, addr, yr, gh, vCode, vName, profile, isHindi
-                                )
-                            },
-                            onCreateBranch = { n, c, city, ph ->
-                                viewModel.createBranch(n, c, city, ph, profile, isHindi)
-                            },
-                            onUpsertClass = { id, bId, w, cName, ord, sec, yr ->
-                                viewModel.upsertClass(id, bId, w, cName, ord, sec, yr, profile, isHindi)
-                            },
-                            onUpdateRolePermission = { rp, mods ->
-                                viewModel.updateRolePermission(rp, mods, profile, isHindi)
-                            },
-                            onReseedDefaults = { viewModel.reseedDefaultSchoolData(isHindi) }
-                        )
+                        AdminDestination.MANAGE -> Column(modifier = Modifier.fillMaxSize()) {
+                            if (availableManageTabs.size > 1) {
+                                val selectedIdx = availableManageTabs.indexOf(manageSubTab).coerceAtLeast(0)
+                                SecondaryTabRow(selectedTabIndex = selectedIdx) {
+                                    availableManageTabs.forEach { tab ->
+                                        Tab(
+                                            selected = manageSubTab == tab,
+                                            onClick = { manageSubTab = tab },
+                                            text = { Text(tr(tab.labelEn, tab.labelHi), maxLines = 1) }
+                                        )
+                                    }
+                                }
+                            }
 
-                        AdminDestination.SETTINGS -> SettingsScreen(
-                            profile = profile,
-                            school = school,
-                            preferences = preferences,
-                            onSetLanguage = onSetLanguage,
-                            onSetThemeMode = onSetThemeMode,
-                            onSetLargeText = onSetLargeText,
-                            onSetPinHash = onSetPinHash,
-                            onSignOut = onSignOut
-                        )
+                            Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                                when (manageSubTab) {
+                                    ManageSubTab.ACCOUNTS -> UserAccountsScreen(
+                                        school = school,
+                                        branches = branches,
+                                        students = students,
+                                        usersState = usersState,
+                                        claimsState = claimsState,
+                                        onIssueClaim = { id, pass, name, phone, r, bIds, wing, stuIds, onSuccess ->
+                                            viewModel.issueAccountClaim(
+                                                schoolUserId = id,
+                                                rawPassword = pass,
+                                                fullName = name,
+                                                phone = phone,
+                                                role = r,
+                                                branchIds = bIds,
+                                                assignedWing = wing,
+                                                linkedStudentIds = stuIds,
+                                                actor = profile,
+                                                isHindi = isHindi,
+                                                onIssued = { issuedId -> onSuccess(issuedId, pass) }
+                                            )
+                                        },
+                                        onToggleUserActive = { u, active ->
+                                            viewModel.toggleUserActive(u, active, profile, isHindi)
+                                        }
+                                    )
+
+                                    ManageSubTab.SETUP -> SchoolSetupScreen(
+                                        allowedModules = allowedModules,
+                                        school = school,
+                                        branches = branches,
+                                        classes = classes,
+                                        rolePermissions = rolePermissions,
+                                        auditLogs = auditLogs,
+                                        onUpdateSchool = { n, hn, ph, upi, addr, yr, gh, vCode, vName ->
+                                            viewModel.updateSchoolProfile(
+                                                n, hn, ph, upi, addr, yr, gh, vCode, vName, profile, isHindi
+                                            )
+                                        },
+                                        onCreateBranch = { n, c, city, ph ->
+                                            viewModel.createBranch(n, c, city, ph, profile, isHindi)
+                                        },
+                                        onUpsertClass = { id, bId, w, cName, ord, sec, yr ->
+                                            viewModel.upsertClass(id, bId, w, cName, ord, sec, yr, profile, isHindi)
+                                        },
+                                        onUpdateRolePermission = { rp, mods ->
+                                            viewModel.updateRolePermission(rp, mods, profile, isHindi)
+                                        },
+                                        onReseedDefaults = { viewModel.reseedDefaultSchoolData(isHindi) }
+                                    )
+
+                                    ManageSubTab.SETTINGS -> SettingsScreen(
+                                        profile = profile,
+                                        school = school,
+                                        preferences = preferences,
+                                        onSetLanguage = onSetLanguage,
+                                        onSetThemeMode = onSetThemeMode,
+                                        onSetLargeText = onSetLargeText,
+                                        onSetPinHash = onSetPinHash,
+                                        onSignOut = onSignOut
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

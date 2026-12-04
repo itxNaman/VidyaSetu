@@ -17,7 +17,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.FactCheck
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.HomeWork
@@ -44,8 +47,12 @@ import com.example.core.UiState
 import com.example.core.tr
 import com.example.data.local.PendingSyncActionEntity
 import com.example.data.model.AppModulePermission
+import com.example.data.model.AttendanceRecord
+import com.example.data.model.AttendanceStatus
 import com.example.data.model.AuditLog
 import com.example.data.model.Branch
+import com.example.data.model.LeaveRequest
+import com.example.data.model.LeaveStatus
 import com.example.data.model.School
 import com.example.data.model.SchoolWing
 import com.example.data.model.Student
@@ -69,6 +76,8 @@ fun AdminDashboardScreen(
     branchesState: UiState<List<Branch>>,
     studentsState: UiState<List<Student>>,
     cachedStudents: List<Student>,
+    todayAttendance: List<AttendanceRecord>,
+    leaveRequests: List<LeaveRequest>,
     pendingActions: List<PendingSyncActionEntity>,
     usersState: UiState<List<UserProfile>>,
     auditLogsState: UiState<List<AuditLog>>,
@@ -77,6 +86,9 @@ fun AdminDashboardScreen(
     onSelectBranch: (String) -> Unit,
     onSelectWing: (String) -> Unit,
     onSyncNow: () -> Unit,
+    onNavigateAttendance: () -> Unit,
+    onNavigateLeaves: () -> Unit,
+    onNavigateNotices: () -> Unit,
     onNavigateStudents: () -> Unit,
     onNavigateAddStudent: () -> Unit,
     onNavigateCsvImport: () -> Unit,
@@ -244,6 +256,36 @@ fun AdminDashboardScreen(
                     )
                 }
             }
+            item {
+                val presentToday = todayAttendance.count { it.status == AttendanceStatus.PRESENT.name }
+                val absentToday = todayAttendance.count { it.status == AttendanceStatus.ABSENT.name }
+                val pendingLeaves = leaveRequests.count { it.status == LeaveStatus.PENDING.name }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatMetricCard(
+                        title = tr("Today's Roll-Call", "आज की हाज़िरी"),
+                        value = "$presentToday P",
+                        subtitle = tr("$absentToday absent marked", "$absentToday अनुपस्थित"),
+                        icon = Icons.Filled.FactCheck,
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.weight(1f),
+                        onClick = if (AppModulePermission.ATTENDANCE_MARK.name in allowedModules) onNavigateAttendance else null
+                    )
+                    StatMetricCard(
+                        title = tr("Pending Leaves", "लंबित अवकाश"),
+                        value = "$pendingLeaves",
+                        subtitle = tr("${leaveRequests.size} total requests", "कुल ${leaveRequests.size} अनुरोध"),
+                        icon = Icons.Filled.EventBusy,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                        onClick = onNavigateLeaves
+                    )
+                }
+            }
         }
 
         item {
@@ -254,6 +296,32 @@ fun AdminDashboardScreen(
             )
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (AppModulePermission.ATTENDANCE_MARK.name in allowedModules) {
+                    item {
+                        AssistChip(
+                            onClick = onNavigateAttendance,
+                            label = { Text(tr("Mark Roll-Call", "हाज़िरी दर्ज करें")) },
+                            leadingIcon = { Icon(Icons.Filled.FactCheck, null, Modifier.size(18.dp)) },
+                            modifier = Modifier.testTag("quick_mark_attendance")
+                        )
+                    }
+                }
+                item {
+                    AssistChip(
+                        onClick = onNavigateLeaves,
+                        label = { Text(tr("Leaves & Outings", "अवकाश / आउटिंग")) },
+                        leadingIcon = { Icon(Icons.Filled.EventBusy, null, Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("quick_leaves")
+                    )
+                }
+                item {
+                    AssistChip(
+                        onClick = onNavigateNotices,
+                        label = { Text(tr("Notices", "सूचनाएं")) },
+                        leadingIcon = { Icon(Icons.Filled.Campaign, null, Modifier.size(18.dp)) },
+                        modifier = Modifier.testTag("quick_notices")
+                    )
+                }
                 if (AppModulePermission.STUDENTS_EDIT.name in allowedModules) {
                     item {
                         AssistChip(

@@ -229,3 +229,100 @@ data class AuditLog(
     val summary: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class AttendanceRecord(
+    @DocumentId val id: String = "",
+    val studentId: String = "",
+    val admissionNo: String = "",
+    val studentName: String = "",
+    val branchId: String = "branch_main",
+    val wing: String = "DAY_SCHOLAR",
+    val board: String = "CBSE",
+    val classId: String = "",
+    val className: String = "",
+    val section: String = "A",
+    val dateKey: String = "", // YYYY-MM-DD
+    val session: String = "DAILY", // DAILY, HOSTEL_MORNING, HOSTEL_EVENING, HOSTEL_NIGHT
+    val status: String = "PRESENT", // PRESENT, ABSENT, LATE, ON_LEAVE
+    val remarks: String = "",
+    val parentUids: List<String> = emptyList(),
+    val markedByUid: String = "",
+    val markedByName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toWriteMap(markerUid: String, markerName: String, includeCreatedAt: Boolean): Map<String, Any> {
+        val map = mutableMapOf<String, Any>(
+            "studentId" to studentId.trim().take(128),
+            "admissionNo" to admissionNo.trim().take(30),
+            "studentName" to studentName.trim().take(100),
+            "branchId" to branchId.ifBlank { "branch_main" },
+            "wing" to SchoolWing.fromRaw(wing).name,
+            "board" to EducationBoard.fromRaw(board).name,
+            "classId" to classId.ifBlank { "cls_default" },
+            "className" to className.trim().ifBlank { "Nursery" }.take(40),
+            "section" to section.trim().ifBlank { "A" }.take(10),
+            "dateKey" to dateKey.trim().take(12),
+            "session" to RollCallSession.fromRaw(session).name,
+            "status" to AttendanceStatus.fromRaw(status).name,
+            "remarks" to remarks.trim().take(200),
+            "parentUids" to parentUids.take(5),
+            "markedByUid" to markerUid,
+            "markedByName" to markerName.trim().ifBlank { "Staff" }.take(100),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (includeCreatedAt) {
+            map["createdAt"] = FieldValue.serverTimestamp()
+        }
+        return map
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class LeaveRequest(
+    @DocumentId val id: String = "",
+    val studentId: String = "",
+    val admissionNo: String = "",
+    val studentName: String = "",
+    val branchId: String = "branch_main",
+    val wing: String = "DAY_SCHOLAR",
+    val board: String = "CBSE",
+    val className: String = "",
+    val section: String = "A",
+    val leaveType: String = "SICK_LEAVE",
+    val startDate: String = "",
+    val endDate: String = "",
+    val reason: String = "",
+    val outingEscortName: String = "",
+    val status: String = "PENDING",
+    val parentUids: List<String> = emptyList(),
+    val requestedByUid: String = "",
+    val requestedByName: String = "",
+    val reviewedByUid: String = "",
+    val reviewedByName: String = "",
+    val reviewNote: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Announcement(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val titleHi: String = "",
+    val body: String = "",
+    val bodyHi: String = "",
+    val audience: String = "ALL", // ALL, HOSTEL, DAY_SCHOLAR, STAFF_ONLY
+    val branchId: String = "ALL",
+    val urgent: Boolean = false,
+    val pinned: Boolean = false,
+    val acknowledgedByUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val createdByName: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)

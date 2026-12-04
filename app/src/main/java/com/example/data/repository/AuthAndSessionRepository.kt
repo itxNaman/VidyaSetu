@@ -161,10 +161,16 @@ class AuthAndSessionRepository(
                 ).await()
             }
 
-            // Seed default 8-role permission matrix
+            // Seed default 8-role permission matrix (and upgrade unedited Phase 1 defaults with Phase 2 modules)
+            val phase2Modules = setOf(
+                AppModulePermission.ATTENDANCE_MARK.name,
+                AppModulePermission.LEAVES_APPROVE.name,
+                AppModulePermission.ANNOUNCEMENTS_POST.name
+            )
             for (role in UserRole.entries) {
                 val roleRef = db.collection("rolePermissions").document(role.name)
-                if (!roleRef.get().await().exists()) {
+                val roleSnap = roleRef.get().await()
+                if (!roleSnap.exists()) {
                     roleRef.set(
                         mapOf(
                             "roleName" to role.name,
@@ -176,6 +182,21 @@ class AuthAndSessionRepository(
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
+                } else {
+                    val existingPerm = roleSnap.toObject(RolePermission::class.java)
+                    val existingSet = existingPerm?.allowedModules?.toSet().orEmpty()
+                    val defaults = AppModulePermission.defaultPermissionsFor(role)
+                    val needsUpgrade = defaults.any { it in phase2Modules && it !in existingSet } &&
+                        existingSet.none { it in phase2Modules }
+                    if (needsUpgrade || (role == UserRole.OWNER && existingSet.size < defaults.size)) {
+                        roleRef.update(
+                            mapOf(
+                                "allowedModules" to (existingSet + defaults).distinct(),
+                                "updatedByUid" to ownerUid,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
                 }
             }
 

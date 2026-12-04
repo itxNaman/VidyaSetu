@@ -445,3 +445,361 @@ test("Inactive staff denied; active teacher can read/update students but cannot 
     })
   );
 });
+
+test("Phase 2: Attendance isolation - parent reads only own child; cannot forge attendance", async () => {
+  const created = pastDate(5000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(TEACHER_UID).set({
+      schoolUserId: "TCH-001",
+      fullName: "Warden Verma",
+      role: "WARDEN",
+      branchIds: ["branch_main"],
+      assignedWing: "HOSTEL",
+      linkedStudentIds: [],
+      preferredLanguage: "en",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("users").doc(PARENT_A_UID).set({
+      schoolUserId: "PAR-A",
+      fullName: "Parent A",
+      role: "PARENT",
+      branchIds: ["branch_main"],
+      assignedWing: "HOSTEL",
+      linkedStudentIds: ["stu_a"],
+      preferredLanguage: "en",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  const teacherDb = testEnv.authenticatedContext(TEACHER_UID).firestore();
+  const parentADb = testEnv.authenticatedContext(PARENT_A_UID).firestore();
+  const parentBDb = testEnv.authenticatedContext(PARENT_B_UID).firestore();
+
+  // Warden marks hostel morning roll-call for child A and child B
+  await assertSucceeds(
+    teacherDb.collection("attendanceRecords").doc("2026-12-04_HOSTEL_MORNING_stu_a").set({
+      studentId: "stu_a",
+      admissionNo: "ADM-001",
+      studentName: "Aarav Sharma",
+      branchId: "branch_main",
+      wing: "HOSTEL",
+      board: "ICSE",
+      classId: "hostel_icse_class_5",
+      className: "Class 5",
+      section: "A",
+      dateKey: "2026-12-04",
+      session: "HOSTEL_MORNING",
+      status: "PRESENT",
+      remarks: "",
+      parentUids: [PARENT_A_UID],
+      markedByUid: TEACHER_UID,
+      markedByName: "Warden Verma",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    teacherDb.collection("attendanceRecords").doc("2026-12-04_DAILY_stu_b").set({
+      studentId: "stu_b",
+      admissionNo: "ADM-002",
+      studentName: "Riya Gupta",
+      branchId: "branch_main",
+      wing: "DAY_SCHOLAR",
+      board: "CBSE",
+      classId: "day_cbse_class_4",
+      className: "Class 4",
+      section: "A",
+      dateKey: "2026-12-04",
+      session: "DAILY",
+      status: "ABSENT",
+      remarks: "Fever",
+      parentUids: [PARENT_B_UID],
+      markedByUid: TEACHER_UID,
+      markedByName: "Warden Verma",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Parent A can read own child's attendance
+  await assertSucceeds(
+    parentADb.collection("attendanceRecords").where("parentUids", "array-contains", PARENT_A_UID).get()
+  );
+  // Parent A DENIED reading Parent B's child's attendance
+  await assertFails(
+    parentADb.collection("attendanceRecords").doc("2026-12-04_DAILY_stu_b").get()
+  );
+  // Parent A DENIED creating or modifying attendance
+  await assertFails(
+    parentADb.collection("attendanceRecords").doc("2026-12-04_HOSTEL_MORNING_stu_a").update({
+      status: "LATE",
+      updatedAt: pastDate(500),
+    })
+  );
+});
+
+test("Phase 2: Leave requests - parent scoped to own child & cannot self-approve", async () => {
+  const created = pastDate(5000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(TEACHER_UID).set({
+      schoolUserId: "TCH-001",
+      fullName: "Warden Verma",
+      role: "WARDEN",
+      branchIds: ["branch_main"],
+      assignedWing: "ALL",
+      linkedStudentIds: [],
+      preferredLanguage: "en",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("users").doc(PARENT_A_UID).set({
+      schoolUserId: "PAR-A",
+      fullName: "Parent A",
+      role: "PARENT",
+      branchIds: ["branch_main"],
+      assignedWing: "HOSTEL",
+      linkedStudentIds: ["stu_a"],
+      preferredLanguage: "en",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("students").doc("stu_a").set({
+      admissionNo: "ADM-001",
+      fullName: "Aarav Sharma",
+      gender: "MALE",
+      branchId: "branch_main",
+      wing: "HOSTEL",
+      board: "ICSE",
+      classId: "hostel_icse_class_5",
+      className: "Class 5",
+      section: "A",
+      parentName: "Parent A",
+      parentPhone: "9876543210",
+      emergencyContact: "9876543211",
+      parentUids: [PARENT_A_UID],
+      linkedClaimIds: ["PAR-A"],
+      status: "ACTIVE",
+      deleted: false,
+      createdByUid: OWNER_UID,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("students").doc("stu_b").set({
+      admissionNo: "ADM-002",
+      fullName: "Riya Gupta",
+      gender: "FEMALE",
+      branchId: "branch_main",
+      wing: "DAY_SCHOLAR",
+      board: "CBSE",
+      classId: "day_cbse_class_4",
+      className: "Class 4",
+      section: "A",
+      parentName: "Parent B",
+      parentPhone: "9111122222",
+      emergencyContact: "9111122223",
+      parentUids: [PARENT_B_UID],
+      linkedClaimIds: ["PAR-B"],
+      status: "ACTIVE",
+      deleted: false,
+      createdByUid: OWNER_UID,
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  const parentADb = testEnv.authenticatedContext(PARENT_A_UID).firestore();
+  const teacherDb = testEnv.authenticatedContext(TEACHER_UID).firestore();
+
+  // Parent A cannot submit leave for someone else's child (stu_b)
+  await assertFails(
+    parentADb.collection("leaveRequests").doc("lv_hack").set({
+      studentId: "stu_b",
+      studentName: "Riya Gupta",
+      branchId: "branch_main",
+      wing: "DAY_SCHOLAR",
+      board: "CBSE",
+      className: "Class 4",
+      section: "A",
+      leaveType: "SICK_LEAVE",
+      startDate: "2026-12-05",
+      endDate: "2026-12-06",
+      reason: "Fever",
+      status: "PENDING",
+      parentUids: [PARENT_A_UID],
+      requestedByUid: PARENT_A_UID,
+      requestedByName: "Parent A",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Parent A cannot pre-approve own child's leave on create
+  await assertFails(
+    parentADb.collection("leaveRequests").doc("lv_forged").set({
+      studentId: "stu_a",
+      studentName: "Aarav Sharma",
+      branchId: "branch_main",
+      wing: "HOSTEL",
+      board: "ICSE",
+      className: "Class 5",
+      section: "A",
+      leaveType: "HOME_VISIT",
+      startDate: "2026-12-05",
+      endDate: "2026-12-07",
+      reason: "Family wedding",
+      status: "APPROVED",
+      parentUids: [PARENT_A_UID],
+      requestedByUid: PARENT_A_UID,
+      requestedByName: "Parent A",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Parent A submits valid PENDING outing request for linked child stu_a
+  await assertSucceeds(
+    parentADb.collection("leaveRequests").doc("lv_a1").set({
+      studentId: "stu_a",
+      admissionNo: "ADM-001",
+      studentName: "Aarav Sharma",
+      branchId: "branch_main",
+      wing: "HOSTEL",
+      board: "ICSE",
+      className: "Class 5",
+      section: "A",
+      leaveType: "HOME_VISIT",
+      startDate: "2026-12-05",
+      endDate: "2026-12-07",
+      reason: "Weekend family visit",
+      outingEscortName: "Father - Rajesh Sharma",
+      status: "PENDING",
+      parentUids: [PARENT_A_UID],
+      requestedByUid: PARENT_A_UID,
+      requestedByName: "Parent A",
+      reviewedByUid: "",
+      reviewedByName: "",
+      reviewNote: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Parent A DENIED self-approving
+  await assertFails(
+    parentADb.collection("leaveRequests").doc("lv_a1").update({
+      status: "APPROVED",
+      reviewedByUid: PARENT_A_UID,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Warden APPROVES leave request
+  await assertSucceeds(
+    teacherDb.collection("leaveRequests").doc("lv_a1").update({
+      status: "APPROVED",
+      reviewedByUid: TEACHER_UID,
+      reviewedByName: "Warden Verma",
+      reviewNote: "Gate pass ready",
+      updatedAt: pastDate(500),
+    })
+  );
+});
+
+test("Phase 2: Announcements - parent reads public notices & acks own UID; STAFF_ONLY denied", async () => {
+  const created = pastDate(5000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(TEACHER_UID).set({
+      schoolUserId: "TCH-001",
+      fullName: "Principal Rao",
+      role: "PRINCIPAL",
+      branchIds: ["branch_main"],
+      assignedWing: "ALL",
+      linkedStudentIds: [],
+      preferredLanguage: "en",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    });
+    await db.collection("users").doc(PARENT_A_UID).set({
+      schoolUserId: "PAR-A",
+      fullName: "Parent A",
+      role: "PARENT",
+      branchIds: ["branch_main"],
+      assignedWing: "HOSTEL",
+      linkedStudentIds: ["stu_a"],
+      preferredLanguage: "en",
+      active: true,
+      createdAt: created,
+      updatedAt: created,
+    });
+  });
+
+  const staffDb = testEnv.authenticatedContext(TEACHER_UID).firestore();
+  const parentADb = testEnv.authenticatedContext(PARENT_A_UID).firestore();
+
+  await assertSucceeds(
+    staffDb.collection("announcements").doc("ann_pub").set({
+      title: "Winter Hostel Timing",
+      titleHi: "शीतकालीन हॉस्टल समय",
+      body: "Morning bell moves to 6:30 AM from Monday.",
+      bodyHi: "सोमवार से सुबह की घंटी 6:30 बजे होगी।",
+      audience: "HOSTEL",
+      branchId: "ALL",
+      urgent: false,
+      pinned: true,
+      acknowledgedByUids: [],
+      createdByUid: TEACHER_UID,
+      createdByName: "Principal Rao",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    staffDb.collection("announcements").doc("ann_staff").set({
+      title: "Staff Meeting",
+      titleHi: "",
+      body: "Confidential staff review at 3 PM.",
+      bodyHi: "",
+      audience: "STAFF_ONLY",
+      branchId: "ALL",
+      urgent: true,
+      pinned: false,
+      acknowledgedByUids: [],
+      createdByUid: TEACHER_UID,
+      createdByName: "Principal Rao",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Parent reads HOSTEL notice & acknowledges own UID
+  await assertSucceeds(parentADb.collection("announcements").doc("ann_pub").get());
+  await assertSucceeds(
+    parentADb.collection("announcements").doc("ann_pub").update({
+      acknowledgedByUids: [PARENT_A_UID],
+    })
+  );
+
+  // Parent DENIED reading STAFF_ONLY notice
+  await assertFails(parentADb.collection("announcements").doc("ann_staff").get());
+
+  // Parent DENIED editing announcement text or creating notices
+  await assertFails(
+    parentADb.collection("announcements").doc("ann_pub").update({
+      title: "Hacked",
+      updatedAt: pastDate(500),
+    })
+  );
+});
+

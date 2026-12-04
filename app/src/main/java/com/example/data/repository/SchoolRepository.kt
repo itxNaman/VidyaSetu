@@ -641,60 +641,110 @@ class SchoolRepository(
         for (item in pending) {
             try {
                 val json = JSONObject(item.payloadJson)
-                val parentUidsList = mutableListOf<String>()
-                json.optJSONArray("parentUids")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        arr.optString(i).takeIf { it.isNotBlank() }?.let { parentUidsList.add(it) }
+                if (item.actionType == "MARK_ATTENDANCE") {
+                    val parentUidsList = mutableListOf<String>()
+                    json.optJSONArray("parentUids")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            arr.optString(i).takeIf { it.isNotBlank() }?.let { parentUidsList.add(it) }
+                        }
                     }
-                }
-                val claimIdsList = mutableListOf<String>()
-                json.optJSONArray("linkedClaimIds")?.let { arr ->
-                    for (i in 0 until arr.length()) {
-                        arr.optString(i).takeIf { it.isNotBlank() }?.let { claimIdsList.add(it) }
+                    val record = com.example.data.model.AttendanceRecord(
+                        id = item.targetId,
+                        studentId = json.optString("studentId"),
+                        admissionNo = json.optString("admissionNo"),
+                        studentName = json.optString("studentName"),
+                        branchId = json.optString("branchId", "branch_main"),
+                        wing = json.optString("wing", "DAY_SCHOLAR"),
+                        board = json.optString("board", "CBSE"),
+                        classId = json.optString("classId", "cls_default"),
+                        className = json.optString("className", "Nursery"),
+                        section = json.optString("section", "A"),
+                        dateKey = json.optString("dateKey"),
+                        session = json.optString("session", "DAILY"),
+                        status = json.optString("status", "PRESENT"),
+                        remarks = json.optString("remarks"),
+                        parentUids = parentUidsList
+                    )
+                    val attRef = db.collection("attendanceRecords").document(item.targetId)
+                    val exists = attRef.get().await().exists()
+                    val markerName = actor.fullName.ifBlank { "Staff" }.take(100)
+                    if (!exists) {
+                        attRef.set(record.toWriteMap(uid, markerName, includeCreatedAt = true)).await()
+                    } else {
+                        attRef.update(
+                            mapOf(
+                                "status" to record.status,
+                                "remarks" to record.remarks,
+                                "parentUids" to record.parentUids.take(5),
+                                "markedByUid" to uid,
+                                "markedByName" to markerName,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
                     }
-                }
-                val student = Student(
-                    id = item.targetId,
-                    admissionNo = json.optString("admissionNo"),
-                    rollNo = json.optString("rollNo"),
-                    fullName = json.optString("fullName"),
-                    dob = json.optString("dob"),
-                    gender = json.optString("gender", "MALE"),
-                    bloodGroup = json.optString("bloodGroup"),
-                    maskedAadhaar = json.optString("maskedAadhaar"),
-                    branchId = json.optString("branchId", "branch_main"),
-                    wing = json.optString("wing", "DAY_SCHOLAR"),
-                    board = json.optString("board", "CBSE"),
-                    classId = json.optString("classId"),
-                    className = json.optString("className"),
-                    section = json.optString("section", "A"),
-                    houseName = json.optString("houseName"),
-                    hostelRoomTag = json.optString("hostelRoomTag"),
-                    transportRouteTag = json.optString("transportRouteTag"),
-                    allergies = json.optString("allergies"),
-                    medicalNotes = json.optString("medicalNotes"),
-                    parentName = json.optString("parentName"),
-                    parentPhone = json.optString("parentPhone"),
-                    emergencyContact = json.optString("emergencyContact"),
-                    address = json.optString("address"),
-                    parentUids = parentUidsList,
-                    linkedClaimIds = claimIdsList,
-                    status = json.optString("status", "ACTIVE"),
-                    deleted = json.optBoolean("deleted", false)
-                )
-                val docRef = db.collection("students").document(item.targetId)
-                if (item.actionType == "CREATE_STUDENT") {
-                    docRef.set(student.toCreateMap(uid)).await()
+                    writeAuditLog(
+                        actor = actor,
+                        action = "ATTENDANCE",
+                        targetCollection = "attendanceRecords",
+                        targetId = item.targetId,
+                        summary = "Synced offline attendance for ${record.studentName} (${record.dateKey})"
+                    )
                 } else {
-                    docRef.update(student.toUpdateMap()).await()
+                    val parentUidsList = mutableListOf<String>()
+                    json.optJSONArray("parentUids")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            arr.optString(i).takeIf { it.isNotBlank() }?.let { parentUidsList.add(it) }
+                        }
+                    }
+                    val claimIdsList = mutableListOf<String>()
+                    json.optJSONArray("linkedClaimIds")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            arr.optString(i).takeIf { it.isNotBlank() }?.let { claimIdsList.add(it) }
+                        }
+                    }
+                    val student = Student(
+                        id = item.targetId,
+                        admissionNo = json.optString("admissionNo"),
+                        rollNo = json.optString("rollNo"),
+                        fullName = json.optString("fullName"),
+                        dob = json.optString("dob"),
+                        gender = json.optString("gender", "MALE"),
+                        bloodGroup = json.optString("bloodGroup"),
+                        maskedAadhaar = json.optString("maskedAadhaar"),
+                        branchId = json.optString("branchId", "branch_main"),
+                        wing = json.optString("wing", "DAY_SCHOLAR"),
+                        board = json.optString("board", "CBSE"),
+                        classId = json.optString("classId"),
+                        className = json.optString("className"),
+                        section = json.optString("section", "A"),
+                        houseName = json.optString("houseName"),
+                        hostelRoomTag = json.optString("hostelRoomTag"),
+                        transportRouteTag = json.optString("transportRouteTag"),
+                        allergies = json.optString("allergies"),
+                        medicalNotes = json.optString("medicalNotes"),
+                        parentName = json.optString("parentName"),
+                        parentPhone = json.optString("parentPhone"),
+                        emergencyContact = json.optString("emergencyContact"),
+                        address = json.optString("address"),
+                        parentUids = parentUidsList,
+                        linkedClaimIds = claimIdsList,
+                        status = json.optString("status", "ACTIVE"),
+                        deleted = json.optBoolean("deleted", false)
+                    )
+                    val docRef = db.collection("students").document(item.targetId)
+                    if (item.actionType == "CREATE_STUDENT") {
+                        docRef.set(student.toCreateMap(uid)).await()
+                    } else {
+                        docRef.update(student.toUpdateMap()).await()
+                    }
+                    writeAuditLog(
+                        actor = actor,
+                        action = if (item.actionType == "CREATE_STUDENT") "CREATE" else "UPDATE",
+                        targetCollection = "students",
+                        targetId = item.targetId,
+                        summary = "Synced offline record for ${student.fullName}"
+                    )
                 }
-                writeAuditLog(
-                    actor = actor,
-                    action = if (item.actionType == "CREATE_STUDENT") "CREATE" else "UPDATE",
-                    targetCollection = "students",
-                    targetId = item.targetId,
-                    summary = "Synced offline record for ${student.fullName}"
-                )
                 schoolDao.removeAction(item.id)
                 syncedCount++
             } catch (e: CancellationException) {

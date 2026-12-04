@@ -6,6 +6,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -18,6 +20,12 @@ interface SchoolDao {
 
     @Query("DELETE FROM cached_students")
     suspend fun clearCachedStudents()
+
+    @Query("SELECT * FROM cached_attendance WHERE dateKey = :dateKey ORDER BY studentName ASC")
+    fun observeCachedAttendanceByDate(dateKey: String): Flow<List<CachedAttendanceEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAttendance(records: List<CachedAttendanceEntity>)
 
     @Query("SELECT * FROM pending_sync_actions ORDER BY createdAtMillis ASC")
     fun observePendingActions(): Flow<List<PendingSyncActionEntity>>
@@ -36,10 +44,41 @@ interface SchoolDao {
 }
 
 @Database(
-    entities = [CachedStudentEntity::class, PendingSyncActionEntity::class],
-    version = 1,
+    entities = [CachedStudentEntity::class, PendingSyncActionEntity::class, CachedAttendanceEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun schoolDao(): SchoolDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS cached_attendance (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        studentId TEXT NOT NULL,
+                        admissionNo TEXT NOT NULL,
+                        studentName TEXT NOT NULL,
+                        branchId TEXT NOT NULL,
+                        wing TEXT NOT NULL,
+                        board TEXT NOT NULL,
+                        classId TEXT NOT NULL,
+                        className TEXT NOT NULL,
+                        section TEXT NOT NULL,
+                        dateKey TEXT NOT NULL,
+                        session TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        remarks TEXT NOT NULL,
+                        parentUidsCsv TEXT NOT NULL,
+                        markedByUid TEXT NOT NULL,
+                        markedByName TEXT NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+    }
 }

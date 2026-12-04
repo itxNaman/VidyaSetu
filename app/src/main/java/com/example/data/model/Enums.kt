@@ -63,6 +63,9 @@ enum class AppModulePermission(val labelEn: String, val labelHi: String) {
     STUDENTS_VIEW("View Students", "छात्र सूची देखें"),
     STUDENTS_EDIT("Add / Edit Students", "छात्र जोड़ें / संपादित करें"),
     EXCEL_IMPORT("Excel / CSV Import", "एक्सेल / CSV इम्पोर्ट"),
+    ATTENDANCE_MARK("Mark Daily / Hostel Attendance", "दैनिक / हॉस्टल उपस्थिति दर्ज करें"),
+    LEAVES_APPROVE("Approve Leaves & Outings", "अवकाश / आउटिंग स्वीकृत करें"),
+    ANNOUNCEMENTS_POST("Post Notices & Circulars", "सूचनाएं प्रकाशित करें"),
     USERS_MANAGE("Manage Staff & Parent IDs", "स्टाफ व अभिभावक आईडी प्रबंधन"),
     SETUP_MANAGE("School, Branch & Class Setup", "स्कूल, शाखा व कक्षा सेटअप"),
     RBAC_EDIT("Edit Role Permissions", "भूमिका अनुमतियाँ बदलें"),
@@ -76,21 +79,106 @@ enum class AppModulePermission(val labelEn: String, val labelHi: String) {
                 STUDENTS_VIEW.name,
                 STUDENTS_EDIT.name,
                 EXCEL_IMPORT.name,
+                ATTENDANCE_MARK.name,
+                LEAVES_APPROVE.name,
+                ANNOUNCEMENTS_POST.name,
                 USERS_MANAGE.name,
                 SETUP_MANAGE.name,
                 AUDIT_VIEW.name
             )
-            UserRole.TEACHER -> listOf(DASHBOARD_VIEW.name, STUDENTS_VIEW.name, STUDENTS_EDIT.name)
-            UserRole.WARDEN -> listOf(DASHBOARD_VIEW.name, STUDENTS_VIEW.name, STUDENTS_EDIT.name)
+            UserRole.TEACHER -> listOf(
+                DASHBOARD_VIEW.name,
+                STUDENTS_VIEW.name,
+                STUDENTS_EDIT.name,
+                ATTENDANCE_MARK.name,
+                LEAVES_APPROVE.name,
+                ANNOUNCEMENTS_POST.name
+            )
+            UserRole.WARDEN -> listOf(
+                DASHBOARD_VIEW.name,
+                STUDENTS_VIEW.name,
+                STUDENTS_EDIT.name,
+                ATTENDANCE_MARK.name,
+                LEAVES_APPROVE.name,
+                ANNOUNCEMENTS_POST.name
+            )
             UserRole.RECEPTIONIST -> listOf(
                 DASHBOARD_VIEW.name,
                 STUDENTS_VIEW.name,
                 STUDENTS_EDIT.name,
-                EXCEL_IMPORT.name
+                EXCEL_IMPORT.name,
+                ANNOUNCEMENTS_POST.name
             )
             UserRole.ACCOUNTANT -> listOf(DASHBOARD_VIEW.name, STUDENTS_VIEW.name)
             UserRole.DRIVER -> listOf(DASHBOARD_VIEW.name, STUDENTS_VIEW.name)
             UserRole.PARENT -> emptyList()
         }
+    }
+}
+
+enum class AttendanceStatus(val labelEn: String, val labelHi: String, val shortCode: String) {
+    PRESENT("Present", "उपस्थित", "P"),
+    ABSENT("Absent", "अनुपस्थित", "A"),
+    LATE("Late", "देर से", "L"),
+    ON_LEAVE("On Leave", "अवकाश", "LV");
+
+    companion object {
+        fun fromRaw(raw: String?): AttendanceStatus =
+            entries.firstOrNull { it.name == raw?.uppercase() } ?: PRESENT
+    }
+}
+
+enum class RollCallSession(
+    val labelEn: String,
+    val labelHi: String,
+    val wing: SchoolWing
+) {
+    DAILY("Daily Class Roll-Call", "दैनिक कक्षा हाज़िरी", SchoolWing.DAY_SCHOLAR),
+    HOSTEL_MORNING("Hostel Morning Roll-Call", "हॉस्टल सुबह हाज़िरी", SchoolWing.HOSTEL),
+    HOSTEL_EVENING("Hostel Evening Roll-Call", "हॉस्टल शाम हाज़िरी", SchoolWing.HOSTEL),
+    HOSTEL_NIGHT("Hostel Night Roll-Call", "हॉस्टल रात्रि हाज़िरी", SchoolWing.HOSTEL);
+
+    companion object {
+        fun fromRaw(raw: String?): RollCallSession =
+            entries.firstOrNull { it.name == raw?.uppercase() } ?: DAILY
+
+        fun forWing(wing: SchoolWing): List<RollCallSession> = when (wing) {
+            SchoolWing.HOSTEL -> listOf(HOSTEL_MORNING, HOSTEL_EVENING, HOSTEL_NIGHT)
+            SchoolWing.DAY_SCHOLAR -> listOf(DAILY)
+        }
+    }
+}
+
+enum class LeaveStatus(val labelEn: String, val labelHi: String) {
+    PENDING("Pending", "लंबित"),
+    APPROVED("Approved", "स्वीकृत"),
+    REJECTED("Rejected", "अस्वीकृत");
+
+    companion object {
+        fun fromRaw(raw: String?): LeaveStatus =
+            entries.firstOrNull { it.name == raw?.uppercase() } ?: PENDING
+    }
+}
+
+enum class LeaveType(val labelEn: String, val labelHi: String) {
+    SICK_LEAVE("Medical / Sick Leave", "बीमारी अवकाश"),
+    HOME_VISIT("Home Visit / Hostel Outing", "घर / हॉस्टल आउटिंग"),
+    FAMILY_EVENT("Family Function / Urgent", "पारिवारिक / आवश्यक कार्य");
+
+    companion object {
+        fun fromRaw(raw: String?): LeaveType =
+            entries.firstOrNull { it.name == raw?.uppercase() } ?: SICK_LEAVE
+    }
+}
+
+enum class AnnouncementAudience(val labelEn: String, val labelHi: String) {
+    ALL("All Wings (Parents & Staff)", "सभी (अभिभावक व स्टाफ)"),
+    HOSTEL("ICSE Hostel Wing Only", "केवल ICSE हॉस्टल"),
+    DAY_SCHOLAR("CBSE Day Wing Only", "केवल CBSE डे-स्कॉलर"),
+    STAFF_ONLY("Staff Internal Only", "केवल स्टाफ हेतु");
+
+    companion object {
+        fun fromRaw(raw: String?): AnnouncementAudience =
+            entries.firstOrNull { it.name == raw?.uppercase() } ?: ALL
     }
 }
