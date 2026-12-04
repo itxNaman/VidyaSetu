@@ -1,0 +1,411 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalStringBounded(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isStringListBounded(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    // Bootstrapped school owner identity
+    function isBootstrappedOwner() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'itx.naman@gmail.com';
+    }
+
+    function userDocExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdminOrPrincipal() {
+      return isBootstrappedOwner() ||
+             (userDocExists() &&
+              currentUserDoc().active == true &&
+              currentUserDoc().role in ['OWNER', 'PRINCIPAL']);
+    }
+
+    function isActiveStaff() {
+      return isBootstrappedOwner() ||
+             (userDocExists() &&
+              currentUserDoc().active == true &&
+              currentUserDoc().role in ['OWNER', 'PRINCIPAL', 'TEACHER', 'ACCOUNTANT', 'WARDEN', 'RECEPTIONIST', 'DRIVER']);
+    }
+
+    function isStudentWriter() {
+      return isBootstrappedOwner() ||
+             (userDocExists() &&
+              currentUserDoc().active == true &&
+              currentUserDoc().role in ['OWNER', 'PRINCIPAL', 'RECEPTIONIST', 'WARDEN', 'TEACHER']);
+    }
+
+    function isValidRole(role) {
+      return role in ['OWNER', 'PRINCIPAL', 'TEACHER', 'ACCOUNTANT', 'WARDEN', 'RECEPTIONIST', 'DRIVER', 'PARENT'];
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidSchool(data) {
+      return isStringBounded(data.name, 2, 120) &&
+             isOptionalStringBounded(data, 'hindiName', 120) &&
+             isOptionalStringBounded(data, 'motto', 160) &&
+             isOptionalStringBounded(data, 'address', 250) &&
+             isOptionalStringBounded(data, 'phone', 20) &&
+             isOptionalStringBounded(data, 'upiId', 80) &&
+             isStringBounded(data.activeAcademicYear, 4, 20) &&
+             isStringBounded(data.ownerUid, 1, 128) &&
+             data.latestApkVersionCode is int && data.latestApkVersionCode >= 1 &&
+             isStringBounded(data.latestApkVersionName, 1, 20) &&
+             isOptionalStringBounded(data, 'githubReleaseUrl', 300) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBranch(data) {
+      return isStringBounded(data.schoolId, 1, 128) &&
+             isStringBounded(data.name, 2, 100) &&
+             isStringBounded(data.code, 2, 20) &&
+             isOptionalStringBounded(data, 'city', 80) &&
+             isOptionalStringBounded(data, 'phone', 20) &&
+             data.hostelBoard in ['ICSE', 'CBSE', 'BSEB'] &&
+             data.dayBoard in ['ICSE', 'CBSE', 'BSEB'] &&
+             data.active is bool &&
+             isStringBounded(data.ownerUid, 1, 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAcademicClass(data) {
+      return isStringBounded(data.branchId, 1, 128) &&
+             data.wing in ['HOSTEL', 'DAY_SCHOLAR'] &&
+             data.board in ['ICSE', 'CBSE'] &&
+             isStringBounded(data.className, 1, 40) &&
+             data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 20 &&
+             isStringListBounded(data.sections, 15) &&
+             isStringListBounded(data.houseNames, 15) &&
+             isStringBounded(data.academicYear, 4, 20) &&
+             isStringBounded(data.ownerUid, 1, 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRolePermission(data) {
+      return isValidRole(data.roleName) &&
+             isStringBounded(data.labelEn, 2, 60) &&
+             isStringBounded(data.labelHi, 2, 80) &&
+             isStringListBounded(data.allowedModules, 40) &&
+             isStringBounded(data.updatedByUid, 1, 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserProfile(data) {
+      return isStringBounded(data.schoolUserId, 3, 40) &&
+             isStringBounded(data.fullName, 2, 100) &&
+             isOptionalStringBounded(data, 'email', 120) &&
+             isOptionalStringBounded(data, 'phone', 20) &&
+             isValidRole(data.role) &&
+             isStringListBounded(data.branchIds, 20) &&
+             data.assignedWing in ['ALL', 'HOSTEL', 'DAY_SCHOLAR'] &&
+             isStringListBounded(data.linkedStudentIds, 10) &&
+             data.preferredLanguage in ['en', 'hi'] &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAccountClaim(data) {
+      return isStringBounded(data.schoolUserId, 3, 40) &&
+             isStringBounded(data.issuedPasswordHash, 64, 64) &&
+             (!('passwordProof' in data) || (data.passwordProof is string && data.passwordProof.size() == 64)) &&
+             isValidRole(data.role) &&
+             isStringBounded(data.fullName, 2, 100) &&
+             isOptionalStringBounded(data, 'phone', 20) &&
+             isStringListBounded(data.branchIds, 20) &&
+             data.assignedWing in ['ALL', 'HOSTEL', 'DAY_SCHOLAR'] &&
+             isStringListBounded(data.linkedStudentIds, 10) &&
+             data.claimedByUid is string && data.claimedByUid.size() <= 128 &&
+             data.active is bool &&
+             isStringBounded(data.createdByUid, 1, 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudent(data) {
+      return isStringBounded(data.admissionNo, 2, 30) &&
+             isOptionalStringBounded(data, 'rollNo', 20) &&
+             isStringBounded(data.fullName, 2, 100) &&
+             isOptionalStringBounded(data, 'dob', 20) &&
+             data.gender in ['MALE', 'FEMALE', 'OTHER'] &&
+             isOptionalStringBounded(data, 'bloodGroup', 10) &&
+             isOptionalStringBounded(data, 'maskedAadhaar', 20) &&
+             isStringBounded(data.branchId, 1, 128) &&
+             data.wing in ['HOSTEL', 'DAY_SCHOLAR'] &&
+             data.board in ['ICSE', 'CBSE'] &&
+             isStringBounded(data.classId, 1, 128) &&
+             isStringBounded(data.className, 1, 40) &&
+             isStringBounded(data.section, 1, 10) &&
+             isOptionalStringBounded(data, 'houseName', 40) &&
+             isOptionalStringBounded(data, 'hostelRoomTag', 40) &&
+             isOptionalStringBounded(data, 'transportRouteTag', 60) &&
+             isOptionalStringBounded(data, 'allergies', 200) &&
+             isOptionalStringBounded(data, 'medicalNotes', 300) &&
+             isStringBounded(data.parentName, 2, 100) &&
+             isStringBounded(data.parentPhone, 6, 20) &&
+             isStringBounded(data.emergencyContact, 6, 20) &&
+             isOptionalStringBounded(data, 'address', 250) &&
+             isStringListBounded(data.parentUids, 5) &&
+             isStringListBounded(data.linkedClaimIds, 5) &&
+             data.status in ['ACTIVE', 'ALUMNI', 'ARCHIVED'] &&
+             data.deleted is bool &&
+             isStringBounded(data.createdByUid, 1, 128) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return isStringBounded(data.actorUid, 1, 128) &&
+             isStringBounded(data.actorName, 1, 100) &&
+             isStringBounded(data.actorRole, 1, 30) &&
+             data.action in ['CREATE', 'UPDATE', 'SOFT_DELETE', 'RESTORE', 'IMPORT', 'CLAIM_ACCOUNT', 'RBAC_CHANGE'] &&
+             isStringBounded(data.targetCollection, 1, 60) &&
+             isStringBounded(data.targetId, 1, 128) &&
+             isStringBounded(data.summary, 1, 300) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Schools (non-PII branding, emergency phone, update check)
+    match /schools/{schoolId} {
+      allow get: if isSignedIn() && isValidId(schoolId);
+      allow list: if isActiveStaff();
+      allow create: if isBootstrappedOwner() &&
+                       isValidId(schoolId) &&
+                       incoming().keys().hasAll(['name', 'activeAcademicYear', 'ownerUid', 'latestApkVersionCode', 'latestApkVersionName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['name', 'hindiName', 'motto', 'address', 'phone', 'upiId', 'activeAcademicYear', 'ownerUid', 'latestApkVersionCode', 'latestApkVersionName', 'githubReleaseUrl', 'createdAt', 'updatedAt']) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       isValidSchool(incoming());
+      allow update: if isAdminOrPrincipal() &&
+                       isValidId(schoolId) &&
+                       isValidSchool(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'hindiName', 'motto', 'address', 'phone', 'upiId', 'activeAcademicYear', 'latestApkVersionCode', 'latestApkVersionName', 'githubReleaseUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Branches (multi-branch campus configuration)
+    match /branches/{branchId} {
+      allow get: if isSignedIn() && isValidId(branchId) && (isActiveStaff() || userDocExists());
+      allow list: if isActiveStaff() || userDocExists();
+      allow create: if isAdminOrPrincipal() &&
+                       isValidId(branchId) &&
+                       incoming().keys().hasAll(['schoolId', 'name', 'code', 'hostelBoard', 'dayBoard', 'active', 'ownerUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['schoolId', 'name', 'code', 'city', 'phone', 'hostelBoard', 'dayBoard', 'active', 'ownerUid', 'createdAt', 'updatedAt']) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       isValidBranch(incoming());
+      allow update: if isAdminOrPrincipal() &&
+                       isValidId(branchId) &&
+                       isValidBranch(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'city', 'phone', 'hostelBoard', 'dayBoard', 'active', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 3. Academic Classes (Nursery to 8, segregated ICSE Hostel vs CBSE Day Scholar)
+    match /academicClasses/{classId} {
+      allow get: if isSignedIn() && isValidId(classId) && (isActiveStaff() || userDocExists());
+      allow list: if isActiveStaff() || userDocExists();
+      allow create: if isAdminOrPrincipal() &&
+                       isValidId(classId) &&
+                       incoming().keys().hasAll(['branchId', 'wing', 'board', 'className', 'sortOrder', 'sections', 'houseNames', 'academicYear', 'ownerUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['branchId', 'wing', 'board', 'className', 'sortOrder', 'sections', 'houseNames', 'academicYear', 'ownerUid', 'createdAt', 'updatedAt']) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       isValidAcademicClass(incoming());
+      allow update: if isAdminOrPrincipal() &&
+                       isValidId(classId) &&
+                       isValidAcademicClass(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['className', 'sortOrder', 'sections', 'houseNames', 'academicYear', 'updatedAt']);
+      allow delete: if isAdminOrPrincipal() && isValidId(classId);
+    }
+
+    // 4. Role Permissions Matrix (Owner-editable RBAC)
+    match /rolePermissions/{roleId} {
+      allow get: if isSignedIn() && isValidId(roleId) && (isActiveStaff() || userDocExists());
+      allow list: if isAdminOrPrincipal();
+      allow create: if isAdminOrPrincipal() &&
+                       isValidId(roleId) &&
+                       incoming().keys().hasAll(['roleName', 'labelEn', 'labelHi', 'allowedModules', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['roleName', 'labelEn', 'labelHi', 'allowedModules', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().roleName == roleId &&
+                       isValidRolePermission(incoming());
+      allow update: if isAdminOrPrincipal() &&
+                       isValidId(roleId) &&
+                       isValidRolePermission(incoming()) &&
+                       incoming().roleName == existing().roleName &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['labelEn', 'labelHi', 'allowedModules', 'updatedByUid', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 5. Account Claims (Admin-issued User ID + hashed password activation)
+    match /accountClaims/{schoolUserId} {
+      // Never allow reading unclaimed hashes by non-admins; allow read once claimed by the claimant themselves
+      allow get: if isValidId(schoolUserId) &&
+                    (isAdminOrPrincipal() || (isSignedIn() && existing().claimedByUid == request.auth.uid));
+      allow list: if isAdminOrPrincipal();
+      allow create: if isAdminOrPrincipal() &&
+                       isValidId(schoolUserId) &&
+                       incoming().keys().hasAll(['schoolUserId', 'issuedPasswordHash', 'role', 'fullName', 'branchIds', 'assignedWing', 'linkedStudentIds', 'claimedByUid', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['schoolUserId', 'issuedPasswordHash', 'passwordProof', 'role', 'fullName', 'phone', 'branchIds', 'assignedWing', 'linkedStudentIds', 'claimedByUid', 'active', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().schoolUserId == schoolUserId &&
+                       incoming().claimedByUid == '' &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidAccountClaim(incoming());
+      allow update: if isValidId(schoolUserId) && isValidAccountClaim(incoming()) && (
+                       (
+                         isAdminOrPrincipal() &&
+                         incoming().schoolUserId == existing().schoolUserId &&
+                         incoming().createdByUid == existing().createdByUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['issuedPasswordHash', 'role', 'fullName', 'phone', 'branchIds', 'assignedWing', 'linkedStudentIds', 'claimedByUid', 'active', 'updatedAt'])
+                       ) || (
+                         isSignedIn() &&
+                         existing().active == true &&
+                         existing().claimedByUid == '' &&
+                         incoming().claimedByUid == request.auth.uid &&
+                         incoming().passwordProof == existing().issuedPasswordHash &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'passwordProof', 'updatedAt'])
+                       )
+                     );
+      allow delete: if isAdminOrPrincipal() && isValidId(schoolUserId);
+    }
+
+    // 6. Users (Strict anti-privilege-escalation profile creation & isolation)
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdminOrPrincipal());
+      allow list: if isAdminOrPrincipal();
+      allow create: if isSignedIn() &&
+                       isValidId(uid) &&
+                       incoming().keys().hasAll(['schoolUserId', 'fullName', 'role', 'branchIds', 'assignedWing', 'linkedStudentIds', 'preferredLanguage', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['schoolUserId', 'fullName', 'email', 'phone', 'role', 'branchIds', 'assignedWing', 'linkedStudentIds', 'preferredLanguage', 'active', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming()) && (
+                         (isBootstrappedOwner() && request.auth.uid == uid && incoming().role == 'OWNER') ||
+                         (
+                           request.auth.uid == uid &&
+                           exists(/databases/$(database)/documents/accountClaims/$(incoming().schoolUserId)) &&
+                           get(/databases/$(database)/documents/accountClaims/$(incoming().schoolUserId)).data.claimedByUid == request.auth.uid &&
+                           get(/databases/$(database)/documents/accountClaims/$(incoming().schoolUserId)).data.active == true &&
+                           incoming().role == get(/databases/$(database)/documents/accountClaims/$(incoming().schoolUserId)).data.role &&
+                           incoming().branchIds == get(/databases/$(database)/documents/accountClaims/$(incoming().schoolUserId)).data.branchIds &&
+                           incoming().assignedWing == get(/databases/$(database)/documents/accountClaims/$(incoming().schoolUserId)).data.assignedWing &&
+                           incoming().linkedStudentIds == get(/databases/$(database)/documents/accountClaims/$(incoming().schoolUserId)).data.linkedStudentIds &&
+                           incoming().active == true
+                         )
+                       );
+      allow update: if isSignedIn() && isValidId(uid) && isValidUserProfile(incoming()) &&
+                       incoming().schoolUserId == existing().schoolUserId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           isAdminOrPrincipal() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'phone', 'role', 'branchIds', 'assignedWing', 'linkedStudentIds', 'preferredLanguage', 'active', 'updatedAt'])
+                         ) || (
+                           request.auth.uid == uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['preferredLanguage', 'email', 'phone', 'updatedAt'])
+                         )
+                       );
+      allow delete: if false;
+    }
+
+    // 7. Students (Zero-trust parent isolation via parentUids + staff roles + soft-delete only)
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (
+                    (isSignedIn() && request.auth.uid in existing().parentUids && existing().deleted == false) ||
+                    isActiveStaff()
+                  );
+      allow list: if (isSignedIn() && request.auth.uid in existing().parentUids && existing().deleted == false) ||
+                     isActiveStaff();
+      allow create: if isStudentWriter() &&
+                       isValidId(studentId) &&
+                       incoming().keys().hasAll(['admissionNo', 'fullName', 'gender', 'branchId', 'wing', 'board', 'classId', 'className', 'section', 'parentName', 'parentPhone', 'emergencyContact', 'parentUids', 'linkedClaimIds', 'status', 'deleted', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['admissionNo', 'rollNo', 'fullName', 'dob', 'gender', 'bloodGroup', 'maskedAadhaar', 'branchId', 'wing', 'board', 'classId', 'className', 'section', 'houseName', 'hostelRoomTag', 'transportRouteTag', 'allergies', 'medicalNotes', 'parentName', 'parentPhone', 'emergencyContact', 'address', 'parentUids', 'linkedClaimIds', 'status', 'deleted', 'createdByUid', 'createdAt', 'updatedAt']) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       isValidStudent(incoming());
+      allow update: if isValidId(studentId) && isValidStudent(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         (
+                           isStudentWriter() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['admissionNo', 'rollNo', 'fullName', 'dob', 'gender', 'bloodGroup', 'maskedAadhaar', 'branchId', 'wing', 'board', 'classId', 'className', 'section', 'houseName', 'hostelRoomTag', 'transportRouteTag', 'allergies', 'medicalNotes', 'parentName', 'parentPhone', 'emergencyContact', 'address', 'parentUids', 'linkedClaimIds', 'status', 'deleted', 'updatedAt'])
+                         ) || (
+                           // Parent activation self-linking: ONLY if their verified claim ID is already pre-linked by Admin on this student
+                           isSignedIn() &&
+                           userDocExists() &&
+                           currentUserDoc().active == true &&
+                           currentUserDoc().role == 'PARENT' &&
+                           currentUserDoc().schoolUserId in existing().linkedClaimIds &&
+                           incoming().parentUids.hasAll(existing().parentUids) &&
+                           request.auth.uid in incoming().parentUids &&
+                           incoming().parentUids.size() <= 5 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['parentUids', 'updatedAt'])
+                         )
+                       );
+      // Soft delete only; hard delete forbidden
+      allow delete: if false;
+    }
+
+    // 8. Audit Logs (Append-only immutable trail)
+    match /auditLogs/{logId} {
+      allow get, list: if isAdminOrPrincipal();
+      allow create: if isSignedIn() &&
+                       isValidId(logId) &&
+                       incoming().keys().hasAll(['actorUid', 'actorName', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt']) &&
+                       incoming().keys().hasOnly(['actorUid', 'actorName', 'actorRole', 'action', 'targetCollection', 'targetId', 'summary', 'createdAt']) &&
+                       incoming().actorUid == request.auth.uid &&
+                       isValidAuditLog(incoming());
+      allow update, delete: if false;
+    }
+  }
+}

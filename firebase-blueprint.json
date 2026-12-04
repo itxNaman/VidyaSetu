@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "School": {
+      "title": "School",
+      "description": "Top-level school branding, active academic year, helpline, UPI configuration, and GitHub APK version metadata.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "hindiName": { "type": "string" },
+        "motto": { "type": "string" },
+        "address": { "type": "string" },
+        "phone": { "type": "string" },
+        "upiId": { "type": "string" },
+        "activeAcademicYear": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "latestApkVersionCode": { "type": "integer" },
+        "latestApkVersionName": { "type": "string" },
+        "githubReleaseUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["name", "activeAcademicYear", "ownerUid", "latestApkVersionCode", "latestApkVersionName", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Campus branch supporting dual wings (ICSE Hostel + CBSE Day Scholar) for multi-branch readiness.",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string" },
+        "name": { "type": "string" },
+        "code": { "type": "string" },
+        "city": { "type": "string" },
+        "phone": { "type": "string" },
+        "hostelBoard": { "type": "string", "enum": ["ICSE", "CBSE", "BSEB"] },
+        "dayBoard": { "type": "string", "enum": ["ICSE", "CBSE", "BSEB"] },
+        "active": { "type": "boolean" },
+        "ownerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolId", "name", "code", "hostelBoard", "dayBoard", "active", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "AcademicClass": {
+      "title": "AcademicClass",
+      "description": "Class definition (Nursery to Class 8) segregated by wing (HOSTEL vs DAY_SCHOLAR) and board (ICSE vs CBSE).",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string" },
+        "wing": { "type": "string", "enum": ["HOSTEL", "DAY_SCHOLAR"] },
+        "board": { "type": "string", "enum": ["ICSE", "CBSE"] },
+        "className": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "sections": { "type": "array" },
+        "houseNames": { "type": "array" },
+        "academicYear": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["branchId", "wing", "board", "className", "sortOrder", "sections", "houseNames", "academicYear", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "RolePermission": {
+      "title": "RolePermission",
+      "description": "Editable RBAC permission matrix row for each school role.",
+      "type": "object",
+      "properties": {
+        "roleName": { "type": "string", "enum": ["OWNER", "PRINCIPAL", "TEACHER", "ACCOUNTANT", "WARDEN", "RECEPTIONIST", "DRIVER", "PARENT"] },
+        "labelEn": { "type": "string" },
+        "labelHi": { "type": "string" },
+        "allowedModules": { "type": "array" },
+        "updatedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roleName", "labelEn", "labelHi", "allowedModules", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user bound to an admin-issued schoolUserId, role, branchIds, and linkedStudentIds.",
+      "type": "object",
+      "properties": {
+        "schoolUserId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "PRINCIPAL", "TEACHER", "ACCOUNTANT", "WARDEN", "RECEPTIONIST", "DRIVER", "PARENT"] },
+        "branchIds": { "type": "array" },
+        "assignedWing": { "type": "string", "enum": ["ALL", "HOSTEL", "DAY_SCHOLAR"] },
+        "linkedStudentIds": { "type": "array" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolUserId", "fullName", "role", "branchIds", "assignedWing", "linkedStudentIds", "preferredLanguage", "active", "createdAt", "updatedAt"]
+    },
+    "AccountClaim": {
+      "title": "AccountClaim",
+      "description": "Admin-issued School User ID and salted password hash used to bind a Google-authenticated parent or staff UID.",
+      "type": "object",
+      "properties": {
+        "schoolUserId": { "type": "string" },
+        "issuedPasswordHash": { "type": "string" },
+        "passwordProof": { "type": "string" },
+        "role": { "type": "string", "enum": ["OWNER", "PRINCIPAL", "TEACHER", "ACCOUNTANT", "WARDEN", "RECEPTIONIST", "DRIVER", "PARENT"] },
+        "fullName": { "type": "string" },
+        "phone": { "type": "string" },
+        "branchIds": { "type": "array" },
+        "assignedWing": { "type": "string", "enum": ["ALL", "HOSTEL", "DAY_SCHOLAR"] },
+        "linkedStudentIds": { "type": "array" },
+        "claimedByUid": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolUserId", "issuedPasswordHash", "role", "fullName", "branchIds", "assignedWing", "linkedStudentIds", "claimedByUid", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student record with wing/board separation, masked sensitive fields, soft delete, and denormalized parentUids.",
+      "type": "object",
+      "properties": {
+        "admissionNo": { "type": "string" },
+        "rollNo": { "type": "string" },
+        "fullName": { "type": "string" },
+        "dob": { "type": "string" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE", "OTHER"] },
+        "bloodGroup": { "type": "string" },
+        "maskedAadhaar": { "type": "string" },
+        "branchId": { "type": "string" },
+        "wing": { "type": "string", "enum": ["HOSTEL", "DAY_SCHOLAR"] },
+        "board": { "type": "string", "enum": ["ICSE", "CBSE"] },
+        "classId": { "type": "string" },
+        "className": { "type": "string" },
+        "section": { "type": "string" },
+        "houseName": { "type": "string" },
+        "hostelRoomTag": { "type": "string" },
+        "transportRouteTag": { "type": "string" },
+        "allergies": { "type": "string" },
+        "medicalNotes": { "type": "string" },
+        "parentName": { "type": "string" },
+        "parentPhone": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "address": { "type": "string" },
+        "parentUids": { "type": "array" },
+        "linkedClaimIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["ACTIVE", "ALUMNI", "ARCHIVED"] },
+        "deleted": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["admissionNo", "fullName", "gender", "branchId", "wing", "board", "classId", "className", "section", "parentName", "parentPhone", "emergencyContact", "parentUids", "linkedClaimIds", "status", "deleted", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only audit trail for tracking sensitive administrative and parent-linking changes.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetCollection": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorName", "actorRole", "action", "targetCollection", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/School" },
+      "description": "School settings, active academic year, emergency helpline, and update metadata."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Multi-branch school campus configurations."
+    },
+    "/academicClasses/{classId}": {
+      "schema": { "$ref": "#/entities/AcademicClass" },
+      "description": "Nursery to Class 8 definitions per branch and ICSE/CBSE wing."
+    },
+    "/rolePermissions/{roleId}": {
+      "schema": { "$ref": "#/entities/RolePermission" },
+      "description": "Editable RBAC permission matrix per role."
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profiles mapped to Firebase Auth UIDs."
+    },
+    "/accountClaims/{schoolUserId}": {
+      "schema": { "$ref": "#/entities/AccountClaim" },
+      "description": "Admin-issued User IDs and hashed passwords for account activation."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student directory with parentUids isolation and soft delete."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail."
+    }
+  }
+}

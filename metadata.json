@@ -1,0 +1,6 @@
+{
+  "name": "VidyaSetu",
+  "description": "Dual-wing school management ERP for ICSE boarding and CBSE day scholar campuses (Nursery to Class 8).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
